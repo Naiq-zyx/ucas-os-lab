@@ -16,8 +16,10 @@ main:
 	// fence on all memory and I/O
 	fence
 
-	// TODO: [p1-task1] call BIOS to print string "It's bootblock!"
-
+	// [p1-task1] call BIOS to print string "It's bootblock!"
+	li  a7, BIOS_PUTSTR
+	la	a0, msg
+	jal bios_func_entry
 
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
 
@@ -37,5 +39,5 @@ stop:
 
 .data
 
-msg: .string "It's a bootloader...\n\r"
+msg: .string "It's Zhiqian's bootloader...\n\r"
 
