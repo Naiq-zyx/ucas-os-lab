@@ -76,6 +76,20 @@ int main(void)
     bios_putstr("Hello OS!\n\r");
     bios_putstr(buf);
 
+    long ch;
+    while (1) {
+        while ((ch = bios_getchar()) == -1)
+            ;
+        switch (ch) {
+        case '\r':
+            bios_putchar('\n'); break;
+        case 127:
+            bios_putchar('\b'); break;
+        default:
+            bios_putchar(ch);
+        }
+    }
+
     // TODO: Load tasks by either task id [p1-task3] or task name [p1-task4],
     //   and then execute them.
 

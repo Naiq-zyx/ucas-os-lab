@@ -1,2 +1,8 @@
 build/
+.cache/
+
+# config files
+*.json
+
+# scripts
 *.sh
