@@ -8,12 +8,14 @@
 
 #define VERSION_BUF 50
 #define NEWLINE "\n\r"
+#define COMMANDS "Commands: list | run <name> | q" NEWLINE
 
 int version = 2; // version must between 0 and 9
 char buf[VERSION_BUF];
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
+static int tasknum = 0;
 
 static int bss_check(void)
 {
@@ -45,7 +47,7 @@ static void init_task_info(void)
     const unsigned long TASK_NUM_LOC = BOOTBLOCK_BASE + 0x1fe - 4;
     const unsigned long TASK_INFO_ADDR_LOC = BOOTBLOCK_BASE + 0x1fe - 12;
 
-    short tasknum = *(volatile short *)TASK_NUM_LOC;
+    tasknum = *(volatile short *)TASK_NUM_LOC;
     unsigned long taskinfo_offset = *(volatile unsigned long *)TASK_INFO_ADDR_LOC;
     if (tasknum > TASK_MAXNUM) tasknum = TASK_MAXNUM;
 
@@ -77,10 +79,10 @@ static void init_task_info(void)
         memcpy(pdst, tmpbuf, bytes);
     }
 
-    for (int i = 0; i < tasknum; i++) {
-        bios_putstr(tasks[i].name);
-        bios_putstr(NEWLINE);
-    }
+    // for (int i = 0; i < tasknum; i++) {
+    //     bios_putstr(tasks[i].name);
+    //     bios_putstr(NEWLINE);
+    // }
 
 }
 
@@ -118,32 +120,74 @@ int main(void)
     bios_putstr("Hello OS!" NEWLINE);
     bios_putstr(buf);
 
+    bios_putstr(COMMANDS);
+
     long ch;
-    bios_putstr("Enter task id to run (0-9), q to quit:" NEWLINE);
+    char namebuf[40];
+    int nb_len = 0;
     while (1) {
-        while ((ch = bios_getchar()) == -1) ;
-        if (ch == 'q') {
-            bios_putstr("Quit." NEWLINE);
-            break;
+        bios_putstr("> ");
+        nb_len = 0;
+        while (1) {
+            ch = bios_getchar();
+            if (ch == -1) continue;
+            if (ch == '\r' || ch == '\n') { bios_putstr(NEWLINE); break; }
+            if (ch == 127) { // backspace
+                if (nb_len > 0) { nb_len--; bios_putstr("\b"); }
+                continue;
+            }
+            if (nb_len < (int)sizeof(namebuf)-1) {
+                namebuf[nb_len++] = (char)ch;
+                bios_putchar((int)ch);
+            }
         }
-        if (ch == '\r' || ch == '\n') continue;
-        if (ch >= '0' && ch <= '9') {
-            int tid = ch - '0';
-            bios_putstr(NEWLINE "[Kernel] Starting loader for task ");
-            bios_putchar(ch);
+        namebuf[nb_len] = '\0';
+
+        if (nb_len == 0) continue;
+        if (strcmp(namebuf, "q") == 0) break;
+        if (strcmp(namebuf, "list") == 0) {
+            bios_putstr("Available tasks:" NEWLINE);
+            for (int i = 0; i < tasknum; ++i) {
+                bios_putchar('0' + i);
+                bios_putstr(": ");
+                bios_putstr(tasks[i].name);
+                bios_putstr(NEWLINE);
+            }
+            continue;
+        }
+
+        // run <name>
+        if (strncmp(namebuf, "run ", 4) == 0) {
+            char *tname = namebuf + 4;
+            bios_putstr("[Kernel] Loading ");
+            bios_putstr(tname);
             bios_putstr(" ..." NEWLINE);
-            uint64_t entry = load_task_img(tid);
+            uint64_t entry = load_task_img_name(tname);
             if (entry) {
                 void (*user_entry)(void) = (void (*)(void))entry;
                 user_entry();
                 bios_putstr(NEWLINE "[Kernel] Task returned." NEWLINE);
             } else {
-                bios_putstr("[Kernel] Error: Invalid task id or load failed." NEWLINE);
+                bios_putstr("[Kernel] Load failed or not found." NEWLINE);
             }
-            bios_putstr("Enter task id to run (0-9), q to quit:" NEWLINE);
-        } else {
-            bios_putstr("[Kernel] Unknown input." NEWLINE);
+            continue;
         }
+        // fallback: support previous task_id input
+        if (nb_len == 1 && namebuf[0] >= '0' && namebuf[0] <= '9') {
+            int tid = namebuf[0] - '0';
+            uint64_t entry = load_task_img(tid);
+            if (entry) {
+                void (*user_entry)(void) = (void (*)(void))entry;
+                user_entry();
+            } else {
+                bios_putstr("[Kernel] Invalid id." NEWLINE);
+            }
+            bios_putstr(NEWLINE);
+            continue;
+        }
+
+        // If the program reaches here, there must be an error in user's input
+        bios_putstr("Unknown command. " COMMANDS);
     }
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
