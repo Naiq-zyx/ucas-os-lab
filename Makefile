@@ -104,7 +104,9 @@ ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
 # Top-level Rules
 # -----------------------------------------------------------------------
 
-all: clean dirs elf image asm # floppy
+all: dirs elf image asm # floppy
+
+re-all: clean dirs elf image asm # floppy
 
 dirs:
 	@mkdir -p $(DIR_BUILD)

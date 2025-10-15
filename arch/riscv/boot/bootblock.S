@@ -2,6 +2,10 @@
 
 // os size location (os_size could be sectors [p1-task3] or bytes [p1-task4])
 .equ os_size_loc, 0x502001fc
+// task number location (short)
+.equ task_num_loc, 0x502001fa
+// task info array offset location (uint64_t byte offset in image)
+.equ task_info_addr_loc, 0x502001f2
 
 // kernel address (move kernel to here, and jmp here to start kernel)
 .equ kernel, 0x50201000
@@ -34,11 +38,14 @@ main:
 	// a2: block_id
 
 	// TODO: [p1-task4] load task-related arguments and pass them to kernel
+	la  s1, task_num_loc
+	lh  a3, 0(s1)             // a3 <- tasknum
+	la  s2, task_info_addr_loc
+	ld  a4, 0(s2)             // a4 <- task_info_offset in image (bytes)
 
 
 	// TODO: [p1-task2] jump to kernel to start UCAS-OS
-	j	kernel
-	# jal kernel
+	jal kernel
 
 	/************************************************************/
 	/* Do not touch this comment. Reserved for future projects. */

@@ -11,8 +11,8 @@
 .section ".entry_function","ax"
 ENTRY(_start)
   /* Mask all interrupts */
-  # csrw CSR_SIE, zero
-  # csrw CSR_SIP, zero
+  csrw CSR_SIE, zero
+  csrw CSR_SIP, zero
   addi a0, a0, 0
 
   /* TODO: [p1-task2] clear BSS for flat non-ELF images */

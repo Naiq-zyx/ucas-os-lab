@@ -13,7 +13,11 @@
 
 /* TODO: [p1-task4] implement your own task_info_t! */
 typedef struct {
-
+    char name[32];          // task name (null-terminated)
+    uint32_t size;          // size of task image in file
+    uint32_t offset;        // byte offset in image where this task starts
+    uint64_t entry_point;   // entry point (ELF e_entry)
+    uint16_t id;            // task id
 } task_info_t;
 
 extern task_info_t tasks[TASK_MAXNUM];
