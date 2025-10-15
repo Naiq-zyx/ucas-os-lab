@@ -14,6 +14,8 @@
 #define OS_SIZE_LOC (BOOT_LOADER_SIG_OFFSET - 2)
 #define TASK_NUM_LOC (BOOT_LOADER_SIG_OFFSET - 4)
 #define TASK_INFO_ADDR_LOC (BOOT_LOADER_SIG_OFFSET - 12)
+#define BATCH_SIZE_LOC     (BOOT_LOADER_SIG_OFFSET - 16)
+#define BATCH_OFFSET_LOC   (BOOT_LOADER_SIG_OFFSET - 24)
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
 
@@ -270,6 +272,27 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     }
     fseek(img, task_info_loc, SEEK_SET);
     fwrite(taskinfo, sizeof(task_info_t), tasknum, img);
+
+    // Reserve batch region after task info for persistence
+    const unsigned int batch_size_bytes = 4096; // 4KB for batch file
+    unsigned long batch_offset = task_info_loc + sizeof(task_info_t) * tasknum;
+
+    if (options.extended) {
+        printf("batch offset: 0x%lx\n", batch_offset);
+        printf("batch size: %u bytes\n", batch_size_bytes);
+    }
+
+    // Write metadata into bootblock reserved area
+    fseek(img, BATCH_OFFSET_LOC, SEEK_SET);
+    fwrite(&batch_offset, sizeof(batch_offset), 1, img);
+    fseek(img, BATCH_SIZE_LOC, SEEK_SET);
+    fwrite(&batch_size_bytes, sizeof(batch_size_bytes), 1, img);
+
+    // Physically allocate the batch region and zero it
+    fseek(img, batch_offset, SEEK_SET);
+    for (unsigned int i = 0; i < batch_size_bytes; ++i) {
+        fputc(0, img);
+    }
     
 }
 

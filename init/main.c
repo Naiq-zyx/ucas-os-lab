@@ -4,6 +4,7 @@
 #include <os/task.h>
 #include <os/string.h>
 #include <os/loader.h>
+#include <os/ioimage.h>
 #include <type.h>
 
 #define VERSION_BUF 50
@@ -16,6 +17,8 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
+static unsigned long batch_offset = 0;
+static unsigned int  batch_size   = 0;
 
 static int bss_check(void)
 {
@@ -37,18 +40,18 @@ static void init_jmptab(void)
     jmptab[CONSOLE_PUTCHAR] = (volatile long (*)())port_write_ch;
     jmptab[CONSOLE_GETCHAR] = (volatile long (*)())port_read_ch;
     jmptab[SD_READ]         = (volatile long (*)())sd_read;
+    jmptab[SD_WRITE]        = (volatile long (*)())sd_write;
 }
 
 static void init_task_info(void)
 {
     // TODO: [p1-task4] Init 'tasks' array via reading app-info sector
     // NOTE: You need to get some related arguments from bootblock first
-    const unsigned long BOOTBLOCK_BASE = 0x50200000;
-    const unsigned long TASK_NUM_LOC = BOOTBLOCK_BASE + 0x1fe - 4;
-    const unsigned long TASK_INFO_ADDR_LOC = BOOTBLOCK_BASE + 0x1fe - 12;
 
-    tasknum = *(volatile short *)TASK_NUM_LOC;
-    unsigned long taskinfo_offset = *(volatile unsigned long *)TASK_INFO_ADDR_LOC;
+    tasknum = *(volatile short *)BB_TASK_NUM_LOC;
+    unsigned long taskinfo_offset = *(volatile unsigned long *)BB_TASKINFO_LOC;
+    batch_offset = *(volatile unsigned long *)BB_BATCH_OFFS_LOC;
+    batch_size   = *(volatile unsigned int  *)BB_BATCH_SIZE_LOC;
     if (tasknum > TASK_MAXNUM) tasknum = TASK_MAXNUM;
 
     uint32_t bytes = (uint32_t)(tasknum * sizeof(task_info_t));
@@ -121,6 +124,7 @@ int main(void)
     bios_putstr(buf);
 
     bios_putstr(COMMANDS);
+    bios_putstr(NEWLINE "Batch: use 'bw <line>' to append, 'br' to run." NEWLINE);
 
     long ch;
     char namebuf[40];
@@ -132,8 +136,8 @@ int main(void)
             ch = bios_getchar();
             if (ch == -1) continue;
             if (ch == '\r' || ch == '\n') { bios_putstr(NEWLINE); break; }
-            if (ch == 127) { // backspace
-                if (nb_len > 0) { nb_len--; bios_putstr("\b"); }
+            if (ch == '\b' || ch == 127) { // backspace
+                if (nb_len > 0) { nb_len--; bios_putstr("\b \b"); }
                 continue;
             }
             if (nb_len < (int)sizeof(namebuf)-1) {
@@ -156,7 +160,7 @@ int main(void)
             continue;
         }
 
-        // run <name>
+    // run <name>
         if (strncmp(namebuf, "run ", 4) == 0) {
             char *tname = namebuf + 4;
             bios_putstr("[Kernel] Loading ");
@@ -170,6 +174,58 @@ int main(void)
             } else {
                 bios_putstr("[Kernel] Load failed or not found." NEWLINE);
             }
+            continue;
+        }
+        // bw <content>: append one line into batch file
+        if (strncmp(namebuf, "bw ", 3) == 0) {
+            if (batch_size == 0) {
+                bios_putstr("[Kernel] No batch region." NEWLINE);
+                continue;
+            }
+
+            // Read current content
+            static char content[4096];
+            if (batch_size > sizeof(content)) {
+                bios_putstr("[Kernel] Batch size too big." NEWLINE);
+                continue;
+            }
+            img_read_bytes(content, (uint32_t)batch_offset, batch_size);
+            
+            // Find end (first 0)
+            unsigned int pos = 0;
+            while (pos < batch_size && content[pos] != 0) pos++;
+            const char *line = namebuf + 3;
+            unsigned int linelen = strlen(line);
+            if (pos + linelen + 1 >= batch_size) { bios_putstr("[Kernel] Batch full." NEWLINE); continue; }
+            memcpy((uint8_t*)content + pos, (const uint8_t*)line, linelen);
+            content[pos + linelen] = '\n';
+            img_write_bytes(content, (uint32_t)batch_offset, batch_size);
+            bios_putstr("[Kernel] Appended." NEWLINE);
+            continue;
+        }
+        // br: run batch according to file lines
+        if (strcmp(namebuf, "br") == 0) {
+            if (batch_size == 0) { bios_putstr("[Kernel] No batch region." NEWLINE); continue; }
+            static char content[4096];
+            img_read_bytes(content, (uint32_t)batch_offset, batch_size);
+            // Parse lines: each line is a program name; special token PIPE for I/O pass not needed as we use shared buffer
+            unsigned int i = 0;
+            while (i < batch_size && content[i]) {
+                // extract one line
+                char line[64]; unsigned int l = 0;
+                while (i < batch_size && content[i] && content[i] != '\n' && l < sizeof(line)-1) {
+                    line[l++] = content[i++];
+                }
+                // skip newline
+                while (i < batch_size && (content[i] == '\n' || content[i] == '\r')) i++;
+                line[l] = '\0';
+                if (l == 0) continue;
+                bios_putstr("[Batch] run "); bios_putstr(line); bios_putstr(NEWLINE);
+                uint64_t entry = load_task_img_name(line);
+                if (entry) { ((void(*)(void))entry)(); }
+                else { bios_putstr("[Batch] not found." NEWLINE); break; }
+            }
+            bios_putstr("[Batch] done." NEWLINE);
             continue;
         }
         // fallback: support previous task_id input
