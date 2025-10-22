@@ -1,1 +1,7 @@
-TODO：请在此完成你自己项目的“说明书”。
+# Project 1
+
+Features (C-Core):
+
+- A simple bootloader
+- New createimage tool
+- Support storing 

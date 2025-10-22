@@ -9,7 +9,7 @@
 
 #define VERSION_BUF 50
 #define NEWLINE "\n\r"
-#define COMMANDS "Commands: list | run <name> | q" NEWLINE
+#define COMMANDS "Commands: list | run <name> | batch list | batch add <line> | batch write <line> | batch run | q" NEWLINE
 
 int version = 2; // version must between 0 and 9
 char buf[VERSION_BUF];
@@ -124,7 +124,6 @@ int main(void)
     bios_putstr(buf);
 
     bios_putstr(COMMANDS);
-    bios_putstr(NEWLINE "Batch: use 'bw <line>' to append, 'br' to run." NEWLINE);
 
     long ch;
     char namebuf[40];
@@ -160,7 +159,7 @@ int main(void)
             continue;
         }
 
-    // run <name>
+        // run <name>
         if (strncmp(namebuf, "run ", 4) == 0) {
             char *tname = namebuf + 4;
             bios_putstr("[Kernel] Loading ");
@@ -176,36 +175,97 @@ int main(void)
             }
             continue;
         }
-        // bw <content>: append one line into batch file
-        if (strncmp(namebuf, "bw ", 3) == 0) {
+
+        // batch list: show current batch content
+        if (strcmp(namebuf, "batch list") == 0) {
             if (batch_size == 0) {
                 bios_putstr("[Kernel] No batch region." NEWLINE);
                 continue;
             }
-
-            // Read current content
             static char content[4096];
             if (batch_size > sizeof(content)) {
                 bios_putstr("[Kernel] Batch size too big." NEWLINE);
                 continue;
             }
             img_read_bytes(content, (uint32_t)batch_offset, batch_size);
-            
+            // print until first 0
+            unsigned int i = 0; int empty = 1;
+            while (i < batch_size && content[i]) {
+                empty = 0;
+                // print a line
+                while (i < batch_size && content[i] && content[i] != '\n') {
+                    bios_putchar((int)content[i++]);
+                }
+                bios_putstr(NEWLINE);
+                // skip newline(s)
+                while (i < batch_size && (content[i] == '\n' || content[i] == '\r')) i++;
+            }
+            if (empty) bios_putstr("[Batch] empty." NEWLINE);
+            continue;
+        }
+
+        // batch add <content>: append one line into batch file
+        if (strncmp(namebuf, "batch add ", 10) == 0) {
+            if (batch_size == 0) {
+                bios_putstr("[Kernel] No batch region." NEWLINE);
+                continue;
+            }
+            static char content[4096];
+            if (batch_size > sizeof(content)) {
+                bios_putstr("[Kernel] Batch size too big." NEWLINE);
+                continue;
+            }
+            img_read_bytes(content, (uint32_t)batch_offset, batch_size);
+
             // Find end (first 0)
             unsigned int pos = 0;
             while (pos < batch_size && content[pos] != 0) pos++;
-            const char *line = namebuf + 3;
+            const char *line = (strncmp(namebuf, "bw ", 3) == 0) ? (namebuf + 3) : (namebuf + 10);
             unsigned int linelen = strlen(line);
-            if (pos + linelen + 1 >= batch_size) { bios_putstr("[Kernel] Batch full." NEWLINE); continue; }
+            if (pos + linelen + 1 >= batch_size) {
+                bios_putstr("[Kernel] Batch full." NEWLINE);
+                continue;
+            }
             memcpy((uint8_t*)content + pos, (const uint8_t*)line, linelen);
             content[pos + linelen] = '\n';
             img_write_bytes(content, (uint32_t)batch_offset, batch_size);
             bios_putstr("[Kernel] Appended." NEWLINE);
             continue;
         }
-        // br: run batch according to file lines
-        if (strcmp(namebuf, "br") == 0) {
-            if (batch_size == 0) { bios_putstr("[Kernel] No batch region." NEWLINE); continue; }
+
+        // batch write <content>: overwrite batch file with a single line
+        if (strncmp(namebuf, "batch write ", 12) == 0) {
+            if (batch_size == 0) {
+                bios_putstr("[Kernel] No batch region." NEWLINE);
+                continue;
+            }
+            static char content[4096];
+            if (batch_size > sizeof(content)) {
+                bios_putstr("[Kernel] Batch size too big." NEWLINE);
+                continue;
+            }
+            // zero buffer then write the line and a trailing \n
+            memset((uint8_t*)content, 0, sizeof(content));
+            const char *line = namebuf + 12;
+            unsigned int linelen = strlen(line);
+            if (linelen + 1 >= batch_size) {
+                bios_putstr("[Kernel] Line too long." NEWLINE);
+                continue;
+            }
+            memcpy((uint8_t*)content, (const uint8_t*)line, linelen);
+            content[linelen] = '\n';
+            img_write_bytes(content, (uint32_t)batch_offset, batch_size);
+            bios_putstr("[Kernel] Overwritten." NEWLINE);
+            continue;
+        }
+
+        // batch run: run batch according to file lines
+        if (strcmp(namebuf, "batch run") == 0) {
+            // keep 'br' as alias
+            if (batch_size == 0) {
+                bios_putstr("[Kernel] No batch region." NEWLINE);
+                continue;
+            }
             static char content[4096];
             img_read_bytes(content, (uint32_t)batch_offset, batch_size);
             // Parse lines: each line is a program name; special token PIPE for I/O pass not needed as we use shared buffer
@@ -216,11 +276,16 @@ int main(void)
                 while (i < batch_size && content[i] && content[i] != '\n' && l < sizeof(line)-1) {
                     line[l++] = content[i++];
                 }
+                
                 // skip newline
                 while (i < batch_size && (content[i] == '\n' || content[i] == '\r')) i++;
                 line[l] = '\0';
                 if (l == 0) continue;
-                bios_putstr("[Batch] run "); bios_putstr(line); bios_putstr(NEWLINE);
+
+                bios_putstr("[Batch] run ");
+                bios_putstr(line);
+                bios_putstr(NEWLINE);
+
                 uint64_t entry = load_task_img_name(line);
                 if (entry) { ((void(*)(void))entry)(); }
                 else { bios_putstr("[Batch] not found." NEWLINE); break; }

@@ -23,8 +23,7 @@ bss_init_loop:
 bss_init_done:
 
     /* Call main without clobbering ra so user can return to kernel. */
-    la  t0, main
-    jalr x0, t0, 0
+    j   main
 
     /************************************************************/
 	/* Do not touch this comment. Reserved for future projects. */
