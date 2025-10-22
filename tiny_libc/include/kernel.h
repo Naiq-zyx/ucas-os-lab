@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #define KERNEL_JMPTAB_BASE 0x51ffff00
+#define SHARED_IO_BASE     0x51fffe00  // 512 bytes common buffer for batch I/O
+#define SHARED_IO_SIZE     512
 typedef enum {
     CONSOLE_PUTSTR,
     CONSOLE_PUTCHAR,

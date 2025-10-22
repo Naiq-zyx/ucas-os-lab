@@ -116,11 +116,13 @@ ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
 
 all: dirs elf image asm # floppy
 
+re-all: clean dirs elf image asm # floppy
+
 dirs:
 	@mkdir -p $(DIR_BUILD)
 
 clean:
-	rm -rf $(DIR_BUILD)
+	if [ -d $(DIR_BUILD) ]; then rm -rf $(DIR_BUILD); fi
 
 floppy:
 	sudo fdisk -l $(DISK)

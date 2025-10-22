@@ -5,6 +5,15 @@
 #include <common.h>
 
 #define KERNEL_JMPTAB_BASE 0x51ffff00
+#define SHARED_IO_BASE     0x51fffe00  // 512 bytes for passing data between apps
+#define SHARED_IO_SIZE     512
+
+// Bootblock metadata addresses (fixed offsets relative to 0x50200000)
+#define BOOTBLOCK_BASE     0x50200000
+#define BB_TASK_NUM_LOC    (BOOTBLOCK_BASE + 0x1fe - 4)
+#define BB_TASKINFO_LOC    (BOOTBLOCK_BASE + 0x1fe - 12)
+#define BB_BATCH_SIZE_LOC  (BOOTBLOCK_BASE + 0x1fe - 16)
+#define BB_BATCH_OFFS_LOC  (BOOTBLOCK_BASE + 0x1fe - 24)
 typedef enum {
     CONSOLE_PUTSTR,
     CONSOLE_PUTCHAR,

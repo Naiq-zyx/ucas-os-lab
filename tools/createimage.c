@@ -12,6 +12,10 @@
 #define SECTOR_SIZE 512
 #define BOOT_LOADER_SIG_OFFSET 0x1fe
 #define OS_SIZE_LOC (BOOT_LOADER_SIG_OFFSET - 2)
+#define TASK_NUM_LOC (BOOT_LOADER_SIG_OFFSET - 4)
+#define TASK_INFO_ADDR_LOC (BOOT_LOADER_SIG_OFFSET - 12)
+#define BATCH_SIZE_LOC     (BOOT_LOADER_SIG_OFFSET - 16)
+#define BATCH_OFFSET_LOC   (BOOT_LOADER_SIG_OFFSET - 24)
 #define BOOT_LOADER_SIG_1 0x55
 #define BOOT_LOADER_SIG_2 0xaa
 
@@ -19,7 +23,11 @@
 
 /* TODO: [p1-task4] design your own task_info_t */
 typedef struct {
-
+    char name[32];
+    uint32_t size;
+    uint32_t offset;
+    uint64_t entry_point;
+    uint16_t id;
 } task_info_t;
 
 #define TASK_MAXNUM 16
@@ -103,6 +111,8 @@ static void create_image(int nfiles, char *files[])
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
 
+        int old_phyaddr = phyaddr;
+
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
 
@@ -118,6 +128,15 @@ static void create_image(int nfiles, char *files[])
             if (strcmp(*files, "main") == 0) {
                 nbytes_kernel += get_filesz(phdr);
             }
+        }
+
+        if (taskidx >= 0) {
+            memset(&taskinfo[taskidx], 0, sizeof(task_info_t));
+            taskinfo[taskidx].id = taskidx;
+            strncpy(taskinfo[taskidx].name, *files, sizeof(taskinfo[taskidx].name) - 1);
+            taskinfo[taskidx].offset = old_phyaddr;
+            taskinfo[taskidx].size = phyaddr - old_phyaddr;
+            taskinfo[taskidx].entry_point = get_entrypoint(ehdr);
         }
 
         /* write padding bytes */
@@ -215,6 +234,66 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, infomation about app-info sector(s) ...
+
+    unsigned short os_size = NBYTES2SEC(nbytes_kernel);
+    if (options.extended)
+        printf("os size: %d sectors\n", os_size);
+    fseek(img, OS_SIZE_LOC, SEEK_SET);
+    fwrite(&os_size, sizeof(os_size), 1, img);
+
+    // necessary?
+    char signature = BOOT_LOADER_SIG_1;
+    fwrite(&signature, sizeof(signature), 1, img);
+    signature = BOOT_LOADER_SIG_2;
+    fwrite(&signature, sizeof(signature), 1, img);
+
+    if (options.extended)
+        printf("task num: %d\n", tasknum);
+    fseek(img, TASK_NUM_LOC, SEEK_SET);
+    fwrite(&tasknum, sizeof(tasknum), 1, img);
+
+    unsigned long task_info_loc = taskinfo[tasknum-1].offset + taskinfo[tasknum-1].size;
+    if (options.extended)
+        printf("task info loc: 0x%lx\n", task_info_loc);
+    fseek(img, TASK_INFO_ADDR_LOC, SEEK_SET);
+    fwrite(&task_info_loc, sizeof(task_info_loc), 1, img);
+
+    if (options.extended) {
+        for (int i = 0; i < tasknum; i++) {
+            printf("task %d - %s\n"
+                    "\tsize: 0x%x\n"
+                    "\toffset 0x%x\n"
+                    "\tentry: 0x%lx\n",
+                    taskinfo[i].id, taskinfo[i].name,
+                    taskinfo[i].size,
+                    taskinfo[i].offset,
+                    taskinfo[i].entry_point);
+        }
+    }
+    fseek(img, task_info_loc, SEEK_SET);
+    fwrite(taskinfo, sizeof(task_info_t), tasknum, img);
+
+    // Reserve batch region after task info for persistence
+    const unsigned int batch_size_bytes = 4096; // 4KB for batch file
+    unsigned long batch_offset = task_info_loc + sizeof(task_info_t) * tasknum;
+
+    if (options.extended) {
+        printf("batch offset: 0x%lx\n", batch_offset);
+        printf("batch size: %u bytes\n", batch_size_bytes);
+    }
+
+    // Write metadata into bootblock reserved area
+    fseek(img, BATCH_OFFSET_LOC, SEEK_SET);
+    fwrite(&batch_offset, sizeof(batch_offset), 1, img);
+    fseek(img, BATCH_SIZE_LOC, SEEK_SET);
+    fwrite(&batch_size_bytes, sizeof(batch_size_bytes), 1, img);
+
+    // Physically allocate the batch region and zero it
+    fseek(img, batch_offset, SEEK_SET);
+    for (unsigned int i = 0; i < batch_size_bytes; ++i) {
+        fputc(0, img);
+    }
+    
 }
 
 /* print an error message and exit */
