@@ -21,6 +21,10 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
+static pcb_t *node_to_pcb(list_node_t *node) {
+    return (pcb_t *)((char *)node - 2 * sizeof(reg_t));
+}
+
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
@@ -30,10 +34,30 @@ void do_scheduler(void)
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
+    pcb_t *prev_proc = current_running;
+    pcb_t *next_proc;
 
+    if (prev_proc->pid != 0 && prev_proc->status == TASK_RUNNING) {
+        prev_proc->status = TASK_READY;
+        list_push_back(&ready_queue, &prev_proc->list_node);
+    }
+
+    if (list_is_empty(&ready_queue)) {
+        next_proc = &pid0_pcb;
+    } else {
+        list_node_t *next_node = ready_queue.next;
+        list_del_node(next_node);
+        next_proc = node_to_pcb(next_node);
+    }
+
+    next_proc->status = TASK_RUNNING;
+    screen_move_cursor(next_proc->cursor_x, next_proc->cursor_y);
 
     // TODO: [p2-task1] switch_to current_running
+    // No need to explicitly assign next_proc to current_running, because
+    // this is done inside switch_to
 
+    switch_to(prev_proc, next_proc);
 }
 
 void do_sleep(uint32_t sleep_time)
@@ -45,7 +69,7 @@ void do_sleep(uint32_t sleep_time)
     // 3. reschedule because the current_running is blocked.
 }
 
-void do_block(list_node_t *pcb_node, list_head *queue)
+void do_block(list_node_t *pcb_node, list_head_t *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
 }

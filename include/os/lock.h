@@ -45,7 +45,7 @@ typedef struct spin_lock
 typedef struct mutex_lock
 {
     spin_lock_t lock;
-    list_head block_queue;
+    list_head_t block_queue;
     int key;
 } mutex_lock_t;
 

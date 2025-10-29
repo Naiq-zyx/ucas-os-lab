@@ -6,7 +6,7 @@
 
 #define NEWLINE "\n\r"
 
-uint64_t load_task_img(int taskid)
+ptr_t load_task_img(int taskid)
 {
     /**
      * TODO:
@@ -38,7 +38,7 @@ uint64_t load_task_img(int taskid)
     return entry;
 }
 
-uint64_t load_task_img_name(const char *taskname)
+ptr_t load_task_img_name(const char *taskname)
 {
     if (!taskname) return 0;
     int taskid = -1;

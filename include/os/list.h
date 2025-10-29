@@ -45,11 +45,14 @@ typedef struct list_node
     struct list_node *next, *prev;
 } list_node_t;
 
-typedef list_node_t list_head;
+typedef list_node_t list_head_t;
 
 // LIST_HEAD is used to define the head of a list.
 #define LIST_HEAD(name) struct list_node name = {&(name), &(name)}
 
 /* TODO: [p2-task1] implement your own list API */
+void list_push_back(list_node_t *list_head, list_node_t *node);
+void list_del_node(list_node_t *node);
+bool list_is_empty(list_node_t *list_head);
 
 #endif

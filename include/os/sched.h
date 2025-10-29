@@ -34,11 +34,20 @@
 
 #define NUM_MAX_TASK 16
 
+#define REG_NUM 32
+#define REG_RA 1
+#define REG_SP 2
+#define REG_TP 4
+
+#define REG_SAVED_NUM 14
+#define REG_SAVED_RA 0
+#define REG_SAVED_SP 1
+
 /* used to save register infomation */
 typedef struct regs_context
 {
     /* Saved main processor registers.*/
-    reg_t regs[32];
+    reg_t regs[REG_NUM];
 
     /* Saved special registers. */
     reg_t sstatus;
@@ -51,7 +60,7 @@ typedef struct regs_context
 typedef struct switchto_context
 {
     /* Callee saved registers.*/
-    reg_t regs[14];
+    reg_t regs[REG_SAVED_NUM];
 } switchto_context_t;
 
 typedef enum {
@@ -70,7 +79,7 @@ typedef struct pcb
     reg_t user_sp;
 
     /* previous, next pointer */
-    list_node_t list;
+    list_node_t list_node;
 
     /* process id */
     pid_t pid;
@@ -88,10 +97,10 @@ typedef struct pcb
 } pcb_t;
 
 /* ready queue to run */
-extern list_head ready_queue;
+extern list_head_t ready_queue;
 
 /* sleep queue to be blocked in */
-extern list_head sleep_queue;
+extern list_head_t sleep_queue;
 
 /* current running task PCB */
 register pcb_t * current_running asm("tp");
@@ -105,7 +114,7 @@ extern void switch_to(pcb_t *prev, pcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
 
-void do_block(list_node_t *, list_head *queue);
+void do_block(list_node_t *, list_head_t *queue);
 void do_unblock(list_node_t *);
 
 /************************************************************/

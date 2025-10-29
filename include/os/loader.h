@@ -3,7 +3,7 @@
 
 #include <type.h>
 
-uint64_t load_task_img(int taskid);
-uint64_t load_task_img_name(const char *taskname);
+ptr_t load_task_img(int taskid);
+ptr_t load_task_img_name(const char *taskname);
 
 #endif
