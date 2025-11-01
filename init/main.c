@@ -27,6 +27,7 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
+char *run_tasks[] = {"print1", "print2", "fly", "lock1", "lock2"};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
@@ -131,13 +132,12 @@ static void init_pcb_stack(
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    char *tasknames[] = {"print1", "print2", "fly"};
     
     // for (int i = 0; i < tasknum && i < TASK_MAXNUM; i++) {
-    for (int i = 0; i < sizeof(tasknames)/sizeof(char *); i++) {
+    for (int i = 0; i < sizeof(run_tasks)/sizeof(char *); i++) {
         ptr_t kernel_sp = allocKernelPage(1) + PAGE_SIZE;
         ptr_t user_sp = allocUserPage(1) + PAGE_SIZE;
-        ptr_t entry_point = load_task_img_name(tasknames[i]);
+        ptr_t entry_point = load_task_img_name(run_tasks[i]);
         // ptr_t entry_point = load_task_img_name(tasks[i].name);
         pcb[i] = (pcb_t){
             .pid = i + 1,
