@@ -242,10 +242,10 @@ static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
     fwrite(&os_size, sizeof(os_size), 1, img);
 
     // necessary?
-    char signature = BOOT_LOADER_SIG_1;
-    fwrite(&signature, sizeof(signature), 1, img);
-    signature = BOOT_LOADER_SIG_2;
-    fwrite(&signature, sizeof(signature), 1, img);
+    // char signature = BOOT_LOADER_SIG_1;
+    // fwrite(&signature, sizeof(signature), 1, img);
+    // signature = BOOT_LOADER_SIG_2;
+    // fwrite(&signature, sizeof(signature), 1, img);
 
     if (options.extended)
         printf("task num: %d\n", tasknum);
