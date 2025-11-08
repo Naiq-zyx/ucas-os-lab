@@ -2,18 +2,10 @@
 
 .section ".entry_function","ax"
 ENTRY(_start)
-    /* Setup C runtime environment for the user program */
-    /* eg. 2048's entry point is 0x52000000, so sp is set to (0x52010000 - 16) */
-    la  t3, _start
-    srli t4, t3, 16
-    slli t4, t4, 16
-    li  t5, 0x10000
-    add t4, t4, t5
-    addi sp, t4, -16
-
-    /* Clear .bss */
+    /* [p1-task3] setup C runtime environment for the user program */
     la  t0, __bss_start
     la  t1, __BSS_END__
+
 bss_init_loop:
     bge t0, t1, bss_init_done
     sw  zero, 0(t0)
@@ -21,9 +13,16 @@ bss_init_loop:
     j   bss_init_loop
 
 bss_init_done:
+    addi sp, sp, -8
+    sd  ra, 0(sp)
 
-    /* Call main without clobbering ra so user can return to kernel. */
-    j   main
+    /* [p1-task3] enter main function */
+    jal   main
+
+    /* [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
+    ld  ra, 0(sp)
+    addi sp, sp, 8
+    jr  ra
 
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
