@@ -31,6 +31,8 @@ char *run_tasks[] = {"print1", "print2", "fly", "lock1", "lock2"};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
+extern void ret_from_exception();
+
 static void init_jmptab(void)
 {
     volatile long (*(*jmptab))() = (volatile long (*(*))())KERNEL_JMPTAB_BASE;
@@ -112,7 +114,13 @@ static void init_pcb_stack(
       */
     regs_context_t *pt_regs =
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
-
+    for (int i = 0; i < REG_NUM; i++) {
+        pt_regs->regs[i] = 0;
+    }
+    pt_regs->regs[REG_RA] = (reg_t)entry_point;
+    pt_regs->regs[REG_SP] = (reg_t)user_stack;
+    pt_regs->regs[REG_TP] = (reg_t)pcb;
+    pt_regs->sepc = (reg_t)entry_point;
 
     /* TODO: [p2-task1] set sp to simulate just returning from switch_to
      * NOTE: you should prepare a stack, and push some values to
@@ -123,8 +131,8 @@ static void init_pcb_stack(
     for (int i = 0; i < REG_SAVED_NUM; i++) {
         pt_switchto->regs[i] = 0;
     }
-    pt_switchto->regs[REG_SAVED_RA] = (reg_t)entry_point;
-    pt_switchto->regs[REG_SAVED_SP] = (reg_t)user_stack;
+    pt_switchto->regs[REG_SAVED_RA] = (reg_t)ret_from_exception;
+    pt_switchto->regs[REG_SAVED_SP] = (reg_t)pt_regs;
     pcb->kernel_sp = (reg_t)pt_switchto;
     pcb->user_sp = (reg_t)user_stack;
 }
@@ -157,6 +165,16 @@ static void init_pcb(void)
 static void init_syscall(void)
 {
     // TODO: [p2-task3] initialize system call table.
+    syscall[SYSCALL_SLEEP]          = (long (*)())do_sleep;
+    syscall[SYSCALL_YIELD]          = (long (*)())do_scheduler;
+    syscall[SYSCALL_WRITE]          = (long (*)())screen_write;
+    syscall[SYSCALL_CURSOR]         = (long (*)())screen_move_cursor;
+    syscall[SYSCALL_REFLUSH]        = (long (*)())screen_reflush;
+    syscall[SYSCALL_GET_TIMEBASE]   = (long (*)())get_time_base;
+    syscall[SYSCALL_GET_TICK]       = (long (*)())get_ticks;
+    syscall[SYSCALL_LOCK_INIT]      = (long (*)())do_mutex_lock_init;
+    syscall[SYSCALL_LOCK_ACQ]       = (long (*)())do_mutex_lock_acquire;
+    syscall[SYSCALL_LOCK_RELEASE]   = (long (*)())do_mutex_lock_release;
 }
 /************************************************************/
 
