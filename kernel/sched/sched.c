@@ -21,13 +21,14 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
-static pcb_t *node_to_pcb(list_node_t *node) {
+pcb_t *node_to_pcb(list_node_t *node) {
     return (pcb_t *)((char *)node - 2 * sizeof(reg_t));
 }
 
 void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
+    check_sleeping();
 
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
@@ -65,16 +66,19 @@ void do_sleep(uint32_t sleep_time)
     // TODO: [p2-task3] sleep(seconds)
     // NOTE: you can assume: 1 second = 1 `timebase` ticks
     // 1. block the current_running
+    current_running->wakeup_time = get_timer() + sleep_time;
     // 2. set the wake up time for the blocked task
+    do_block(&current_running->list_node, &sleep_queue);
     // 3. reschedule because the current_running is blocked.
+    do_scheduler();
 }
 
 void do_block(list_node_t *pcb_node, list_head_t *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
-    list_push_back(queue, pcb_node);
+    list_del_node(pcb_node);
     node_to_pcb(pcb_node)->status = TASK_BLOCKED;
-    do_scheduler();
+    list_push_back(queue, pcb_node);
 }
 
 void do_unblock(list_node_t *pcb_node)

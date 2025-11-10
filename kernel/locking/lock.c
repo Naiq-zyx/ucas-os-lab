@@ -60,6 +60,7 @@ void do_mutex_lock_acquire(int mlock_idx)
     mutex_lock_t *mlock = &mlocks[mlock_idx];
     while (mlock->lock.status == LOCKED) {
         do_block(&current_running->list_node, &mlock->block_queue);
+        do_scheduler();
     }
     mlock->lock.status = LOCKED;
 }

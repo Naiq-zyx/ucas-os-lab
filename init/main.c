@@ -27,7 +27,7 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
-char *run_tasks[] = {"print1", "print2", "fly", "lock1", "lock2"};
+char *run_tasks[] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
