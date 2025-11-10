@@ -15,7 +15,7 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
-    bool irq_flag = scause &  SCAUSE_IRQ_FLAG;
+    uint64_t irq_flag = scause &  SCAUSE_IRQ_FLAG;
     uint64_t code = scause & ~SCAUSE_IRQ_FLAG;
     if (irq_flag) {
         if (code < IRQC_COUNT && irq_table[code])
@@ -34,6 +34,8 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
+    bios_set_timer(get_ticks() + TIMER_INTERVAL);
+    do_scheduler();
 }
 
 void init_exception()

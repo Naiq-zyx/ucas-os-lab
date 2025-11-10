@@ -52,13 +52,13 @@ void do_scheduler(void)
     }
 
     next_proc->status = TASK_RUNNING;
-    screen_move_cursor(next_proc->cursor_x, next_proc->cursor_y);
 
     // TODO: [p2-task1] switch_to current_running
     // No need to explicitly assign next_proc to current_running, because
     // this is done inside switch_to
 
     switch_to(prev_proc, next_proc);
+    screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
 }
 
 void do_sleep(uint32_t sleep_time)
@@ -66,9 +66,9 @@ void do_sleep(uint32_t sleep_time)
     // TODO: [p2-task3] sleep(seconds)
     // NOTE: you can assume: 1 second = 1 `timebase` ticks
     // 1. block the current_running
-    current_running->wakeup_time = get_timer() + sleep_time;
-    // 2. set the wake up time for the blocked task
     do_block(&current_running->list_node, &sleep_queue);
+    // 2. set the wake up time for the blocked task
+    current_running->wakeup_time = get_timer() + sleep_time;
     // 3. reschedule because the current_running is blocked.
     do_scheduler();
 }
