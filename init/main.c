@@ -27,7 +27,7 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
-char *run_tasks[] = {"print1", "print2", "lock1", "lock2", "sleep", "timer", "fly"};
+char *run_tasks[] = {"fly1", "fly2", "fly3", "fly4", "fly5"};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
@@ -175,6 +175,7 @@ static void init_syscall(void)
     syscall[SYSCALL_LOCK_INIT]      = (long (*)())do_mutex_lock_init;
     syscall[SYSCALL_LOCK_ACQ]       = (long (*)())do_mutex_lock_acquire;
     syscall[SYSCALL_LOCK_RELEASE]   = (long (*)())do_mutex_lock_release;
+    syscall[SYSCALL_SET_SCHE_WORKLOAD]   = (long (*)())do_set_sche_workload;
 }
 /************************************************************/
 

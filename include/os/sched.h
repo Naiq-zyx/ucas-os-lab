@@ -102,6 +102,28 @@ typedef struct pcb
     /* time(seconds) to wake up sleeping PCB */
     uint64_t wakeup_time;
 
+    /* scheduling metrics (for dynamic fair scheduling) */
+    /* workload reported by user (remaining distance to next milestone) */
+    uint32_t workload;
+    /* weight derived from workload, >= 1 */
+    uint32_t weight;
+    /* stride value = BIG_STRIDE / weight */
+    uint32_t stride;
+    /* pass value for stride scheduling (lower runs sooner) */
+    uint64_t pass;
+
+    /* last raw workload reported by user */
+    uint32_t last_workload;
+    /* workload used for scheduling after jump-smoothing */
+    uint32_t sched_workload;
+
+    /* phase-aware fields to normalize workload across checkpoint */
+    /* 0: flying to checkpoint; 1: flying to finish */
+    uint32_t phase;
+    /* learned max value for leg1 (to checkpoint) and leg2 (to finish) */
+    uint32_t leg1_max;
+    uint32_t leg2_max;
+
 } pcb_t;
 
 /* ready queue to run */
@@ -123,6 +145,7 @@ pcb_t *node_to_pcb(list_node_t *node);
 extern void switch_to(pcb_t *prev, pcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
+void do_set_sche_workload(uint32_t workload);
 
 void do_block(list_node_t *, list_head_t *queue);
 void do_unblock(list_node_t *);

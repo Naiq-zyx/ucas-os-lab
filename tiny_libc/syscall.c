@@ -110,6 +110,7 @@ void sys_sleep(uint32_t time)
 void sys_set_sche_workload(int length)
 {
     /* TODO: [p2-task5] ... */
+    invoke_syscall(SYSCALL_SET_SCHE_WORKLOAD, length, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 /************************************************************/
