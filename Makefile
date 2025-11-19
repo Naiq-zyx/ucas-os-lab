@@ -9,7 +9,7 @@ PROJECT_IDX	= 2
 # -----------------------------------------------------------------------
 
 SHELL       = /bin/sh
-DISK        = /dev/sdb
+DISK        = /dev/sde
 TTYUSB1     = /dev/ttyUSB1
 DIR_OSLAB   = $(HOME)/ucas-os-lab/OSLab-RISC-V
 DIR_QEMU    = $(DIR_OSLAB)/qemu

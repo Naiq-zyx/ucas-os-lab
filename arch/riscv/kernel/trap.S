@@ -8,9 +8,6 @@ ENTRY(setup_exception)
   csrw CSR_STVEC, t0
 
   /* TODO: [p2-task4] enable interrupts globally */
-  mv s0, ra
-  jal enable_interrupt
-  mv ra, s0
-  ret
+  j enable_interrupt
 
 ENDPROC(setup_exception)

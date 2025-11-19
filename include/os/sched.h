@@ -112,17 +112,8 @@ typedef struct pcb
     /* pass value for stride scheduling (lower runs sooner) */
     uint64_t pass;
 
-    /* last raw workload reported by user */
-    uint32_t last_workload;
-    /* workload used for scheduling after jump-smoothing */
-    uint32_t sched_workload;
-
-    /* phase-aware fields to normalize workload across checkpoint */
-    /* 0: flying to checkpoint; 1: flying to finish */
-    uint32_t phase;
-    /* learned max value for leg1 (to checkpoint) and leg2 (to finish) */
-    uint32_t leg1_max;
-    uint32_t leg2_max;
+    /* barrier flags: has reached checkpoint/end in current round */
+    uint32_t finished_round;
 
 } pcb_t;
 

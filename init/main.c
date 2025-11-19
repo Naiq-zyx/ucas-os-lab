@@ -121,6 +121,9 @@ static void init_pcb_stack(
     pt_regs->regs[REG_SP] = (reg_t)user_stack;
     pt_regs->regs[REG_TP] = (reg_t)pcb;
     pt_regs->sepc = (reg_t)entry_point;
+    pt_regs->sstatus = 0;
+    pt_regs->sstatus &= ~SR_SPP;
+    pt_regs->sstatus |= SR_SPIE;
 
     /* TODO: [p2-task1] set sp to simulate just returning from switch_to
      * NOTE: you should prepare a stack, and push some values to
