@@ -16,6 +16,7 @@
 #include <os/ioimage.h>
 #include <type.h>
 #include <csr.h>
+#include <os/smp.h>
 
 #define VERSION_BUF 50
 #define NEWLINE "\n\r"
@@ -27,7 +28,7 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
-char *run_tasks[] = {"shell"};
+char *run_tasks[] = {};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
@@ -165,10 +166,15 @@ static void init_pcb(void)
     }
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
-    current_running = &pid0_pcb;
+    current_running_array[0] = &pid0_pcb;
+    current_running_array[1] = &s_pid0_pcb;
     strcpy(pid0_pcb.name, "init");
     pid0_pcb.wait_list.next = &pid0_pcb.wait_list;
     pid0_pcb.wait_list.prev = &pid0_pcb.wait_list;
+    pid0_pcb.status = TASK_RUNNING;
+    s_pid0_pcb.wait_list.next = &s_pid0_pcb.wait_list;
+    s_pid0_pcb.wait_list.prev = &s_pid0_pcb.wait_list;
+    s_pid0_pcb.status = TASK_READY;
 }
 
 static void init_syscall(void)
@@ -214,47 +220,71 @@ static void init_syscall(void)
 /************************************************************/
 
 int main(void)
-{
-    current_running = &pid0_pcb;
+{    
+    if (get_current_cpu_id() == 0) {
+        current_running_array[0] = &pid0_pcb;
+
+        // Init jump table provided by kernel and bios(ΦωΦ)
+        init_jmptab();
+
+        // Init symmetric multiprocessing (QAQ)
+        smp_init();
+        lock_kernel();
+        printk("> [SMP] hart %ld initialized.\n", get_current_cpu_id());
+
+        // Init task information (〃'▽'〃)
+        init_task_info();
+
+        // Init Process Control Blocks |•'-'•) ✧
+        init_pcb();
+        printk("> [INIT] PCB initialization succeeded.\n");
+
+        // Read CPU frequency (｡•ᴗ-)_
+        time_base = bios_read_fdt(TIMEBASE);
+
+        // Init lock mechanism o(´^｀)o
+        init_locks();
+        printk("> [INIT] Lock mechanism initialization succeeded.\n");
+        // Init barriers and conditions
+        init_barriers();
+        init_conditions();
+
+        // Init mailbox IPC
+        init_mbox();
+
+        // Init interrupt (^_^)
+        init_exception();
+        printk("> [INIT] Interrupt processing initialization succeeded.\n");
+
+        // Init system call table (0_0)
+        init_syscall();
+        printk("> [INIT] System call initialized successfully.\n");
+
+        // Init screen (QAQ)
+        init_screen();
+        printk("> [INIT] SCREEN initialization succeeded.\n");
+
+        do_exec("shell", 0, NULL);
+
+        unlock_kernel();
+        wakeup_other_hart();
+        lock_kernel();
+        cpu_id = 0;
+    } else {
+        lock_kernel();
+        setup_exception();
+        cpu_id = 1;
+        current_running->status = TASK_RUNNING;
+    }
     
-    // Init jump table provided by kernel and bios(ΦωΦ)
-    init_jmptab();
-
-    // Init task information (〃'▽'〃)
-    init_task_info();
-
-    // Init Process Control Blocks |•'-'•) ✧
-    init_pcb();
-    printk("> [INIT] PCB initialization succeeded.\n");
-
-    // Read CPU frequency (｡•ᴗ-)_
-    time_base = bios_read_fdt(TIMEBASE);
-
-    // Init lock mechanism o(´^｀)o
-    init_locks();
-    printk("> [INIT] Lock mechanism initialization succeeded.\n");
-    // Init barriers and conditions
-    init_barriers();
-    init_conditions();
-
-    // Init mailbox IPC
-    init_mbox();
-
-    // Init interrupt (^_^)
-    init_exception();
-    printk("> [INIT] Interrupt processing initialization succeeded.\n");
-
-    // Init system call table (0_0)
-    init_syscall();
-    printk("> [INIT] System call initialized successfully.\n");
-
-    // Init screen (QAQ)
-    init_screen();
-    printk("> [INIT] SCREEN initialization succeeded.\n");
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
     bios_set_timer(get_ticks() + TIMER_INTERVAL);
+
+    printk("> [INIT] CPU %u init succeeded.\n", cpu_id);
+
+    unlock_kernel();
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
     while (1)

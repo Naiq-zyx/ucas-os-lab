@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <screen.h>
 #include <csr.h>
+#include <os/smp.h>
 
 handler_t irq_table[IRQC_COUNT];
 handler_t exc_table[EXCC_COUNT];
@@ -15,6 +16,7 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
+    cpu_id = get_current_cpu_id();
     uint64_t irq_flag = scause &  SCAUSE_IRQ_FLAG;
     uint64_t code = scause & ~SCAUSE_IRQ_FLAG;
     if (irq_flag) {
@@ -38,6 +40,21 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
     do_scheduler();
 }
 
+static inline void clear_ssip()
+{
+    // Clear supervisor software interrupt pending bit (SSIP)
+    unsigned long mask = SIE_SSIE;
+    asm volatile("csrc %0, %1" :: "i"(CSR_SIP), "r"(mask));
+}
+
+void handle_irq_s_soft(regs_context_t *regs, uint64_t stval, uint64_t scause)
+{
+    // IPI handler: wake secondary hart into kernel entry
+    clear_ssip();
+    // Jump to kernel entry (_start) at 0x50201000 for proper C env setup
+    regs->sepc = 0x50201000UL;
+}
+
 void init_exception()
 {
     /* TODO: [p2-task3] initialize exc_table */
@@ -52,6 +69,7 @@ void init_exception()
     for (int i = 0; i < IRQC_COUNT; i++) {
         irq_table[i] = handle_other;
     }
+    irq_table[IRQC_S_SOFT] = handle_irq_s_soft;
     irq_table[IRQC_S_TIMER] = handle_irq_timer;
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */

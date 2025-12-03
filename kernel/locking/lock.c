@@ -11,6 +11,8 @@ barrier_t barriers[BARRIER_NUM];
 condition_t conditions[CONDITION_NUM];
 mailbox_t mboxs[MBOX_NUM];
 
+spin_lock_t kernel_big_lock;
+
 void init_locks(void)
 {
     /* TODO: [p2-task2] initialize mlocks */
@@ -85,12 +87,12 @@ static void do_mutex_lock_release_core(int mlock_idx)
         do_unblock(mlock->block_queue.next);
     }
     mlock->lock.status = UNLOCKED;
-    for (int i = 0; i < current_running->lock_num; i++) {
+    size_t lock_num = current_running->lock_num;
+    for (int i = 0; i < lock_num; i++) {
         if (current_running->mlocks[i] == mlock) {
-            for (int j = i + 1; j < current_running->lock_num; j++) {
-                current_running->mlocks[j-1] = current_running->mlocks[j];
-            }
-            current_running->mlocks[current_running->lock_num--] = NULL;
+            current_running->mlocks[i] = current_running->mlocks[lock_num];
+            current_running->mlocks[lock_num] = NULL;
+            current_running->lock_num--;
             break;
         }
     }

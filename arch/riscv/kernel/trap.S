@@ -7,6 +7,8 @@ ENTRY(setup_exception)
   la t0, exception_handler_entry
   csrw CSR_STVEC, t0
 
+  csrw CSR_SIP, zero
+
   /* TODO: [p2-task4] enable interrupts globally */
   j enable_interrupt
 

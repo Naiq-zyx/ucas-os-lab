@@ -25,9 +25,9 @@ ptr_t load_task_img(int taskid)
         return 0;
     }
 
-    printk("[loader] Loading task ");
-    printk(ti->name);
-    printk(" ... ");
+    printl("[loader] Loading task ");
+    printl(ti->name);
+    printl(" ... ");
 
     unsigned long offset = ti->offset;       // byte offset inside image
     unsigned long size   = ti->size;         // size in bytes
@@ -35,7 +35,7 @@ ptr_t load_task_img(int taskid)
 
     img_read_bytes((void *)entry, (uint32_t)offset, (uint32_t)size);
 
-    printk("success" NEWLINE);
+    printl("success" NEWLINE);
     return entry;
 }
 
