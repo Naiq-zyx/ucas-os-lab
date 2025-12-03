@@ -47,9 +47,9 @@ static int run() {
     int ret = 0;
     if (cmd_argc == 0) return 0;
 
-    for (int i = 0; i < cmd_argc; i++) {
-        printf("%s\n", cmd_argv[i]);
-    }
+    // for (int i = 0; i < cmd_argc; i++) {
+    //     printf("%s\n", cmd_argv[i]);
+    // }
 
     if (strcmp(cmd_argv[0], "exec") == 0) {
         int wait = 1;

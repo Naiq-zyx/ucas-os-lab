@@ -109,11 +109,25 @@ void do_semaphore_up(int sema_idx);
 void do_semaphore_down(int sema_idx);
 void do_semaphore_destroy(int sema_idx);
 
-#define MAX_MBOX_LENGTH (64)
+#define MAX_MBOX_LENGTH (1024)
+#define MBOX_NAME_MAX 32
+#define MBOX_BUFSZ 1024
 
-typedef struct mailbox
-{
-    // TODO [P3-TASK2 mailbox]
+typedef struct mailbox {
+    char name[MBOX_NAME_MAX];
+    int in_use;           // name valid
+    int refcnt;           // open reference count
+
+    // circular buffer
+    char buf[MBOX_BUFSZ];
+    int head;             // read position
+    int tail;             // write position
+    int size;             // current data size
+
+    // synchronization
+    int mutex_idx;        // mutex protecting this mailbox
+    int cond_not_empty;   // condition index for not empty
+    int cond_not_full;    // condition index for not full
 } mailbox_t;
 
 #define MBOX_NUM 16

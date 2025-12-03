@@ -63,7 +63,7 @@ int main(int argc, char *argv[])
             ++clientPos;
         }
 
-        sys_sleep(1);
+        // sys_sleep(1);
     }
 #endif
 
