@@ -9,17 +9,35 @@
 #include <util.h>
 
 pcb_t pcb[NUM_MAX_TASK];
-const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
+const ptr_t pid0_stack[NR_CPUS] = {
+    INIT_KERNEL_STACK + PAGE_SIZE,
+    INIT_KERNEL_STACK + PAGE_SIZE + (64 * 1024) /* second hart stack offset */
+};
 pcb_t pid0_pcb = {
     .pid = 0,
-    .kernel_sp = (ptr_t)pid0_stack,
-    .user_sp = (ptr_t)pid0_stack,
+    .kernel_sp = (ptr_t)pid0_stack[0],
+    .user_sp = (ptr_t)pid0_stack[0],
+    .cpu_id = 0,
     .workload = 0,
     .weight = 1,
     .stride = 0,
     .pass = 0,
     .finished_round = 0,
 };
+
+pcb_t s_pid0_pcb = {
+    .pid = 0,
+    .kernel_sp = (ptr_t)pid0_stack[1],
+    .user_sp = (ptr_t)pid0_stack[1],
+    .cpu_id = 1,
+    .workload = 0,
+    .weight = 1,
+    .stride = 0,
+    .pass = 0,
+    .finished_round = 0,
+};
+
+pcb_t *current_running_array[NR_CPUS];
 
 LIST_HEAD(ready_queue);
 LIST_HEAD(sleep_queue);
@@ -39,7 +57,7 @@ void do_scheduler(void)
 
     // TODO: [p2-task1] Modify the current_running pointer.
     pcb_t *prev_proc = current_running;
-    pcb_t *next_proc = &pid0_pcb;
+    pcb_t *next_proc = (cpu_id == 0) ? &pid0_pcb : &s_pid0_pcb;
 
     if (prev_proc->pid != 0 && prev_proc->status == TASK_RUNNING) {
         prev_proc->status = TASK_READY;
@@ -67,9 +85,8 @@ void do_scheduler(void)
     next_proc->status = TASK_RUNNING;
 
     // TODO: [p2-task1] switch_to current_running
-    // No need to explicitly assign next_proc to current_running, because
-    // this is done inside switch_to
-
+    
+    current_running = next_proc;
     switch_to(prev_proc, next_proc);
 
     // move_cursor should be done AFTER current_running has been switched,
@@ -114,7 +131,7 @@ void do_unblock(list_node_t *pcb_node)
 static bool wait_sync = 0;
 
 static bool all_finished(void) {
-    if (current_running == &pid0_pcb || !current_running->finished_round)
+    if ((current_running == &pid0_pcb || current_running == &s_pid0_pcb) || !current_running->finished_round)
         return false;
     
     for (list_node_t *node = ready_queue.next; node != &ready_queue; node = node->next) {
@@ -125,7 +142,7 @@ static bool all_finished(void) {
 }
 
 static void clear_finished(void) {
-    if (current_running != &pid0_pcb)
+    if (current_running != &pid0_pcb && current_running != &s_pid0_pcb)
         current_running->finished_round = 0;
 
     for (list_node_t *node = ready_queue.next; node != &ready_queue; node = node->next) {

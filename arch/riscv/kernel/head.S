@@ -15,6 +15,17 @@ ENTRY(_start)
   csrw CSR_SIP, zero
   addi a0, a0, 0
 
+  /* TODO: [p1-task2] setup C environment */
+  
+  csrr t0, CSR_MHARTID
+  li   t1, (1024 * 1024)
+  mul  t0, t0, t1
+  li   sp, KERNEL_STACK
+  add  sp, sp, t0
+
+  csrr t0, CSR_MHARTID
+  bnez t0, s_start
+
   /* TODO: [p1-task2] clear BSS for flat non-ELF images */
   la  s0, __bss_start
   la  s1, __BSS_END__
@@ -25,10 +36,12 @@ bss_init_loop:
   blt s0, s1, bss_init_loop
 
 end_loop:
-
-  /* TODO: [p1-task2] setup C environment */
-  li sp, KERNEL_STACK
+  la  tp, pid0_pcb
   j main
+
+s_start:
+  la  tp, s_pid0_pcb
+  call main
 
 loop:
   wfi

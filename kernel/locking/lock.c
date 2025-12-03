@@ -11,6 +11,8 @@ barrier_t barriers[BARRIER_NUM];
 condition_t conditions[CONDITION_NUM];
 mailbox_t mboxs[MBOX_NUM];
 
+spin_lock_t kernel_big_lock;
+
 void init_locks(void)
 {
     /* TODO: [p2-task2] initialize mlocks */

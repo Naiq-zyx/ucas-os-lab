@@ -1,4 +1,5 @@
 #include <asm/biosdef.h>
+#include <csr.h>
 
 // os size location (os_size could be sectors [p1-task3] or bytes [p1-task4])
 .equ os_size_loc, 0x502001fc
@@ -56,6 +57,21 @@ secondary:
 	 * 2. let stvec pointer to kernel_main
 	 * 3. enable software interrupt for ipi
 	 */
+
+	// 1. Mask all interrupts
+	li  t0, SR_SIE
+	csrc CSR_SSTATUS, t0
+
+	// 2. Point STVEC to kernel entry (flat image at 0x50201000)
+	la  t0, kernel
+	csrw CSR_STVEC, t0
+
+	// 3. Enable supervisor software interrupt (SSIP)
+	li  t1, SIE_SSIE
+	csrs CSR_SIE, t1
+	// Also enable global SIE
+	li  t2, SR_SIE
+	csrs CSR_SSTATUS, t2
 
 wait_for_wakeup:
 	wfi

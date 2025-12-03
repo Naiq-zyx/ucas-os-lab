@@ -32,6 +32,7 @@
 #include <type.h>
 #include <os/list.h>
 #include <os/lock.h>
+#include <os/smp.h>
 
 #define NUM_MAX_TASK 16
 
@@ -96,6 +97,10 @@ typedef struct pcb
     /* process id */
     pid_t pid;
 
+    /* CPU hart id and mask */
+    uint64_t cpu_id;
+    uint64_t cpu_mask;
+
     /* BLOCK | READY | RUNNING */
     task_status_t status;
 
@@ -134,13 +139,15 @@ extern list_head_t ready_queue;
 /* sleep queue to be blocked in */
 extern list_head_t sleep_queue;
 
-/* current running task PCB */
-register pcb_t * current_running asm("tp");
+/* per-hart current running task PCB */
+extern pcb_t *current_running_array[NR_CPUS];
+#define current_running (current_running_array[get_current_cpu_id()])
 extern pid_t process_id;
 
 extern pcb_t pcb[NUM_MAX_TASK];
 extern pcb_t pid0_pcb;
-extern const ptr_t pid0_stack;
+extern pcb_t s_pid0_pcb;
+extern const ptr_t pid0_stack[NR_CPUS];
 
 pcb_t *node_to_pcb(list_node_t *node);
 
