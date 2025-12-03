@@ -27,7 +27,7 @@ char buf[VERSION_BUF];
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
-char *run_tasks[] = {"fly1", "fly2", "fly3", "fly4", "fly5"};
+char *run_tasks[] = {"shell"};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
@@ -157,12 +157,18 @@ static void init_pcb(void)
             .cursor_y = 0,
             .wakeup_time = 0,
         };
+        strcpy(pcb[i].name, run_tasks[i]);
+        pcb[i].wait_list.next = &pcb[i].wait_list;
+        pcb[i].wait_list.prev = &pcb[i].wait_list;
         list_push_back(&ready_queue, &pcb[i].list_node);
         init_pcb_stack(kernel_sp, user_sp, entry_point, &pcb[i]);
     }
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
     current_running = &pid0_pcb;
+    strcpy(pid0_pcb.name, "init");
+    pid0_pcb.wait_list.next = &pid0_pcb.wait_list;
+    pid0_pcb.wait_list.prev = &pid0_pcb.wait_list;
 }
 
 static void init_syscall(void)
@@ -170,20 +176,33 @@ static void init_syscall(void)
     // TODO: [p2-task3] initialize system call table.
     syscall[SYSCALL_SLEEP]          = (long (*)())do_sleep;
     syscall[SYSCALL_YIELD]          = (long (*)())do_scheduler;
+    syscall[SYSCALL_READCH]         = (long (*)())screen_getchar;
     syscall[SYSCALL_WRITE]          = (long (*)())screen_write;
     syscall[SYSCALL_CURSOR]         = (long (*)())screen_move_cursor;
     syscall[SYSCALL_REFLUSH]        = (long (*)())screen_reflush;
+    syscall[SYSCALL_CLEAR]          = (long (*)())screen_clear;
     syscall[SYSCALL_GET_TIMEBASE]   = (long (*)())get_time_base;
     syscall[SYSCALL_GET_TICK]       = (long (*)())get_ticks;
+    // lock syscalls
     syscall[SYSCALL_LOCK_INIT]      = (long (*)())do_mutex_lock_init;
     syscall[SYSCALL_LOCK_ACQ]       = (long (*)())do_mutex_lock_acquire;
     syscall[SYSCALL_LOCK_RELEASE]   = (long (*)())do_mutex_lock_release;
+    syscall[SYSCALL_SET_WORKLOAD]   = (long (*)())do_set_sche_workload;
+    // process syscalls
+    syscall[SYSCALL_EXEC]           = (long (*)())do_exec;
+    syscall[SYSCALL_EXIT]           = (long (*)())do_exit;
+    syscall[SYSCALL_KILL]           = (long (*)())do_kill;
+    syscall[SYSCALL_WAITPID]        = (long (*)())do_waitpid;
+    syscall[SYSCALL_PS]             = (long (*)())do_process_show;
+    syscall[SYSCALL_GETPID]         = (long (*)())do_getpid;
     syscall[SYSCALL_SET_SCHE_WORKLOAD]   = (long (*)())do_set_sche_workload;
 }
 /************************************************************/
 
 int main(void)
 {
+    current_running = &pid0_pcb;
+    
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
 

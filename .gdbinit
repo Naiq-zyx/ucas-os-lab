@@ -1,8 +1,6 @@
 b _start
 add-symbol-file build/main
-add-symbol-file build/print1
-add-symbol-file build/print2
-add-symbol-file build/lock1
-add-symbol-file build/lock2
-add-symbol-file build/sleep
-add-symbol-file build/fly
+add-symbol-file build/shell
+add-symbol-file build/waitpid
+add-symbol-file build/ready_to_exit
+add-symbol-file build/wait_locks

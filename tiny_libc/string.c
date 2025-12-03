@@ -16,6 +16,18 @@ void memset(void *dest, uint8_t val, uint32_t len)
     }
 }
 
+void *memchr(void *str, uint8_t val, uint32_t len)
+{
+    uint8_t *s = (uint8_t *)str;
+
+    for (; len != 0; len--) {
+        if (*s == val)
+            return s;
+        s++;
+    }
+    return NULL;
+}
+
 void bzero(void *dest, uint32_t len)
 {
     memset(dest, 0, len);

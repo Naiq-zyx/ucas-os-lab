@@ -6,6 +6,7 @@
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
+#include <util.h>
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
@@ -23,11 +24,8 @@ pcb_t pid0_pcb = {
 LIST_HEAD(ready_queue);
 LIST_HEAD(sleep_queue);
 
-/* global process id */
-pid_t process_id = 1;
-
 pcb_t *node_to_pcb(list_node_t *node) {
-    return (pcb_t *)((char *)node - 2 * sizeof(reg_t));
+    return container_of(node, pcb_t, list_node);
 }
 
 void do_scheduler(void)

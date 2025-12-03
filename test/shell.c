@@ -30,23 +30,105 @@
 #include <unistd.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdlib.h>
 
 #define SHELL_BEGIN 20
+#define COMMAND_MAXLEN 100
+
+static char *cmd_argv[16];
+static int cmd_argc = 0;
+
+static void init_shell() {
+    sys_move_cursor(0, SHELL_BEGIN);
+    printf("------------------- COMMAND -------------------\n");
+}
+
+static int run() {
+    int ret = 0;
+    if (cmd_argc == 0) return 0;
+
+    for (int i = 0; i < cmd_argc; i++) {
+        printf("%s\n", cmd_argv[i]);
+    }
+
+    if (strcmp(cmd_argv[0], "exec") == 0) {
+        int wait = 1;
+        if (cmd_argc > 1 && strcmp(cmd_argv[cmd_argc - 1], "&") == 0) {
+            wait = 0;
+            cmd_argc--;
+            cmd_argv[cmd_argc] = NULL;
+        }
+        if (cmd_argc > 1) {
+            pid_t pid = sys_exec(cmd_argv[1], cmd_argc - 1, &cmd_argv[1]);
+            printf("Executing %s (pid = %d)\n", cmd_argv[1], pid);
+            if (wait) {
+                printf("Waiting ...\n");
+                ret = sys_waitpid(pid);
+            }
+        } else {
+            printf("exec: missing operand <name>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "kill") == 0) {
+        if (cmd_argc > 1) {
+            int pid = atoi(cmd_argv[1]);
+            ret = sys_kill(pid);
+            printf("Killed process(pid = %d)\n", pid);
+        } else {
+            printf("kill: missing operand <pid>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "ps") == 0) {
+        sys_ps();
+    } else if (strcmp(cmd_argv[0], "clear") == 0) {
+        sys_clear();
+        init_shell();
+    } else {
+        printf("%s: unknown command\n", cmd_argv[0]);
+    }
+    return ret;
+}
+
+static void parse(char *command) {
+    char *p = command;
+    cmd_argc = 0;
+
+    // Strip trailing newline
+    int len = strlen(command);
+    while (len > 0 && isspace(command[len-1])) {
+        command[--len] = '\0';
+    }
+
+    while (*p) {
+        while (*p && isspace(*p)) p++;
+        if (*p == '\0') break;
+        cmd_argv[cmd_argc++] = p;
+        while (*p && !isspace(*p)) p++;
+        if (*p) {
+            *p = '\0';
+            p++;
+        }
+    }
+    cmd_argv[cmd_argc] = NULL;
+}
 
 int main(void)
 {
-    sys_move_cursor(0, SHELL_BEGIN);
-    printf("------------------- COMMAND -------------------\n");
-    printf("> root@UCAS_OS: ");
+    init_shell();
+
+    static char command[COMMAND_MAXLEN];
 
     while (1)
     {
+        printf("> root@UCAS_OS: ");
         // TODO [P3-task1]: call syscall to read UART port
+        gets(command, COMMAND_MAXLEN);
         
         // TODO [P3-task1]: parse input
         // note: backspace maybe 8('\b') or 127(delete)
+        // printf("%s\n", command);
+        parse(command);
 
         // TODO [P3-task1]: ps, exec, kill, clear    
+        run();
 
         /************************************************************/
         /* Do not touch this comment. Reserved for future projects. */

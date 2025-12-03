@@ -41,12 +41,15 @@ void screen_write_ch(char ch)
     if (ch == '\n')
     {
         current_running->cursor_x = 0;
-        if (current_running->cursor_y < SCREEN_HEIGHT)
+        if (current_running->cursor_y + 1 < SCREEN_HEIGHT)
             current_running->cursor_y++;
     }
     else if (ch == '\b' || ch == '\177')
-    {	
-        // TODO: [P3] support backspace here
+    {
+        if (current_running->cursor_x == 0)
+            return;
+        current_running->cursor_x--;
+        new_screen[SCREEN_LOC(current_running->cursor_x, current_running->cursor_y)] = ' ';
     }
     else
     {
@@ -54,10 +57,24 @@ void screen_write_ch(char ch)
         if (++current_running->cursor_x >= SCREEN_WIDTH)
         {
             current_running->cursor_x = 0;
-            if (current_running->cursor_y < SCREEN_HEIGHT)
+            if (current_running->cursor_y + 1 < SCREEN_HEIGHT)
                 current_running->cursor_y++;
         }
     }
+}
+
+
+int screen_getchar(void)
+{
+    int ch;
+
+    while ((ch = bios_getchar()) == -1)
+        do_scheduler();
+    if (ch == '\r')
+        ch = '\n';
+    screen_write_ch((char)ch);
+    screen_reflush();
+    return ch;
 }
 
 

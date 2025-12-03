@@ -3,6 +3,7 @@
 #include <os/kernel.h>
 #include <os/ioimage.h>
 #include <type.h>
+#include <printk.h>
 
 #define NEWLINE "\n\r"
 
@@ -15,18 +16,18 @@ ptr_t load_task_img(int taskid)
      */
 
     if (taskid < 0 || taskid >= TASK_MAXNUM) {
-        bios_putstr("[loader] Error: invalid task id" NEWLINE);
+        printk("[loader] Error: invalid task id" NEWLINE);
         return 0;
     }
     task_info_t *ti = &tasks[taskid];
     if (ti->size == 0) {
-        bios_putstr("[loader] Error: empty task slot" NEWLINE);
+        printk("[loader] Error: empty task slot" NEWLINE);
         return 0;
     }
 
-    bios_putstr("[loader] Loading task ");
-    bios_putstr(ti->name);
-    bios_putstr(" ... ");
+    printk("[loader] Loading task ");
+    printk(ti->name);
+    printk(" ... ");
 
     unsigned long offset = ti->offset;       // byte offset inside image
     unsigned long size   = ti->size;         // size in bytes
@@ -34,7 +35,7 @@ ptr_t load_task_img(int taskid)
 
     img_read_bytes((void *)entry, (uint32_t)offset, (uint32_t)size);
 
-    bios_putstr("success" NEWLINE);
+    printk("success" NEWLINE);
     return entry;
 }
 
@@ -50,7 +51,7 @@ ptr_t load_task_img_name(const char *taskname)
         }
     }
     if (taskid < 0) {
-        bios_putstr("[loader] Error: task not found by name" NEWLINE);
+        printk("[loader] Error: task not found by name" NEWLINE);
         return 0;
     }
     return load_task_img(taskid);

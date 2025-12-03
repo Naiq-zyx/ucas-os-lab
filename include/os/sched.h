@@ -31,6 +31,7 @@
 
 #include <type.h>
 #include <os/list.h>
+#include <os/lock.h>
 
 #define NUM_MAX_TASK 16
 
@@ -72,10 +73,10 @@ typedef struct switchto_context
 } switchto_context_t;
 
 typedef enum {
+    TASK_EXITED = 0,
     TASK_BLOCKED,
     TASK_RUNNING,
     TASK_READY,
-    TASK_EXITED,
 } task_status_t;
 
 /* Process Control Block */
@@ -117,6 +118,13 @@ typedef struct pcb
 
     /* barrier flags: has reached checkpoint/end in current round */
     uint32_t finished_round;
+
+    /* task name */
+    char name[32];
+
+    /* locks */
+    size_t lock_num;
+    mutex_lock_t *mlocks[LOCK_NUM];
 
 } pcb_t;
 

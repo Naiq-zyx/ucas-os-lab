@@ -60,6 +60,9 @@ int do_mutex_lock_init(int key);
 void do_mutex_lock_acquire(int mlock_idx);
 void do_mutex_lock_release(int mlock_idx);
 
+struct pcb;
+void do_mutex_release_by_pcb(struct pcb *p);
+
 /************************************************************/
 typedef struct barrier
 {

@@ -2,6 +2,7 @@
 #include <os/sched.h>
 #include <os/list.h>
 #include <atomic.h>
+#include <os/sched.h>
 
 mutex_lock_t mlocks[LOCK_NUM];
 
@@ -63,6 +64,7 @@ void do_mutex_lock_acquire(int mlock_idx)
         do_scheduler();
     }
     mlock->lock.status = LOCKED;
+    current_running->mlocks[current_running->lock_num++] = mlock;
 }
 
 void do_mutex_lock_release(int mlock_idx)
@@ -73,5 +75,44 @@ void do_mutex_lock_release(int mlock_idx)
         do_unblock(mlock->block_queue.next);
     }
     mlock->lock.status = UNLOCKED;
+    for (int i = 0; i < current_running->lock_num; i++) {
+        if (current_running->mlocks[i] == mlock) {
+            for (int j = i + 1; j < current_running->lock_num; j++) {
+                current_running->mlocks[j-1] = current_running->mlocks[j];
+            }
+            current_running->mlocks[current_running->lock_num--] = NULL;
+        }
+    }
     do_scheduler();
+}
+
+void do_mutex_release_by_pcb(pcb_t *p)
+{
+    if (!p) return;
+
+    /* Release locks currently held by p */
+    for (int i = 0; i < p->lock_num; i++) {
+        mutex_lock_t *mlock = p->mlocks[i];
+        if (!mlock) continue;
+        if (!list_is_empty(&mlock->block_queue)) {
+            do_unblock(mlock->block_queue.next);
+        }
+        mlock->lock.status = UNLOCKED;
+    }
+    for (int i = 0; i < p->lock_num; i++) {
+        p->mlocks[i] = NULL;
+    }
+    p->lock_num = 0;
+
+    for (int i = 0; i < LOCK_NUM; i++) {
+        list_head_t *q = &mlocks[i].block_queue;
+        for (list_node_t *node = q->next; node != q; ) {
+            list_node_t *next = node->next;
+            if (node == &p->list_node) {
+                list_del_node(node);
+                break;
+            }
+            node = next;
+        }
+    }
 }

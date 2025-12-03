@@ -13,20 +13,22 @@ bss_init_loop:
     j   bss_init_loop
 
 bss_init_done:
-    addi sp, sp, -8
-    sd  ra, 0(sp)
+    # addi sp, sp, -8
+    # sd  ra, 0(sp)
 
     /* [p1-task3] enter main function */
     jal   main
 
     /* [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
-    ld  ra, 0(sp)
-    addi sp, sp, 8
-    jr  ra
+    # ld  ra, 0(sp)
+    # addi sp, sp, 8
+    # jr  ra
 
     /************************************************************/
     /* TODO: [P3] call sys_exit */
     /************************************************************/
+    call sys_exit
+
 // while(1) loop, unreachable here
 loop:
     wfi
