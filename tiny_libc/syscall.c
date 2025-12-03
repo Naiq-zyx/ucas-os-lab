@@ -170,47 +170,48 @@ int  sys_getchar(void)
 
 int  sys_barrier_init(int key, int goal)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_barrier_init */
+    return invoke_syscall(SYSCALL_BARR_INIT, key, goal, IGNORE, IGNORE, IGNORE);
 }
 
 void sys_barrier_wait(int bar_idx)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_barrie_wait */
+    invoke_syscall(SYSCALL_BARR_WAIT, bar_idx, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 void sys_barrier_destroy(int bar_idx)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_barrie_destory */
+    invoke_syscall(SYSCALL_BARR_DESTROY, bar_idx, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 int sys_condition_init(int key)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_condition_init */
+    return invoke_syscall(SYSCALL_COND_INIT, key, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 void sys_condition_wait(int cond_idx, int mutex_idx)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_condition_wait */
+    invoke_syscall(SYSCALL_COND_WAIT, cond_idx, mutex_idx, IGNORE, IGNORE, IGNORE);
 }
 
 void sys_condition_signal(int cond_idx)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_condition_signal */
+    invoke_syscall(SYSCALL_COND_SIGNAL, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 void sys_condition_broadcast(int cond_idx)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_condition_broadcast */
+    invoke_syscall(SYSCALL_COND_BROADCAST, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 void sys_condition_destroy(int cond_idx)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_condition_destroy */
+    invoke_syscall(SYSCALL_COND_DESTROY, cond_idx, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
 int sys_semaphore_init(int key, int init)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_semaphore_init */
+    /* TODO: [p3-task2] implement when semaphore syscalls are available */
+    return -1;
 }
 
 void sys_semaphore_up(int sema_idx)
@@ -230,7 +231,8 @@ void sys_semaphore_destroy(int sema_idx)
 
 int sys_mbox_open(char * name)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_mbox_open */
+    /* TODO: [p3-task2] implement mailbox syscalls */
+    return -1;
 }
 
 void sys_mbox_close(int mbox_id)
@@ -240,11 +242,13 @@ void sys_mbox_close(int mbox_id)
 
 int sys_mbox_send(int mbox_idx, void *msg, int msg_length)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_mbox_send */
+    /* TODO: [p3-task2] implement mailbox syscalls */
+    return -1;
 }
 
 int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
 {
-    /* TODO: [p3-task2] call invoke_syscall to implement sys_mbox_recv */
+    /* TODO: [p3-task2] implement mailbox syscalls */
+    return -1;
 }
 /************************************************************/

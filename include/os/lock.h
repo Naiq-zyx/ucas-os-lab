@@ -67,6 +67,10 @@ void do_mutex_release_by_pcb(struct pcb *p);
 typedef struct barrier
 {
     // TODO [P3-TASK2 barrier]
+    int key;
+    int goal;
+    int count;
+    list_head_t wait_queue;
 } barrier_t;
 
 #define BARRIER_NUM 16
@@ -79,6 +83,8 @@ void do_barrier_destroy(int bar_idx);
 typedef struct condition
 {
     // TODO [P3-TASK2 condition]
+    int key;
+    list_head_t wait_queue;
 } condition_t;
 
 #define CONDITION_NUM 16

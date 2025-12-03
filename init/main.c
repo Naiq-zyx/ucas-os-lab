@@ -195,7 +195,16 @@ static void init_syscall(void)
     syscall[SYSCALL_WAITPID]        = (long (*)())do_waitpid;
     syscall[SYSCALL_PS]             = (long (*)())do_process_show;
     syscall[SYSCALL_GETPID]         = (long (*)())do_getpid;
-    syscall[SYSCALL_SET_SCHE_WORKLOAD]   = (long (*)())do_set_sche_workload;
+    // barrier syscalls
+    syscall[SYSCALL_BARR_INIT]        = (long (*)())do_barrier_init;
+    syscall[SYSCALL_BARR_WAIT]        = (long (*)())do_barrier_wait;
+    syscall[SYSCALL_BARR_DESTROY]     = (long (*)())do_barrier_destroy;
+    // condition variable syscalls
+    syscall[SYSCALL_COND_INIT]       = (long (*)())do_condition_init;
+    syscall[SYSCALL_COND_WAIT]       = (long (*)())do_condition_wait;
+    syscall[SYSCALL_COND_SIGNAL]     = (long (*)())do_condition_signal;
+    syscall[SYSCALL_COND_BROADCAST]  = (long (*)())do_condition_broadcast;
+    syscall[SYSCALL_COND_DESTROY]    = (long (*)())do_condition_destroy;
 }
 /************************************************************/
 
@@ -219,6 +228,9 @@ int main(void)
     // Init lock mechanism o(´^｀)o
     init_locks();
     printk("> [INIT] Lock mechanism initialization succeeded.\n");
+    // Init barriers and conditions
+    init_barriers();
+    init_conditions();
 
     // Init interrupt (^_^)
     init_exception();
