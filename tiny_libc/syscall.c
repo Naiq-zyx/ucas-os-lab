@@ -248,4 +248,5 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
 {
     return invoke_syscall(SYSCALL_MBOX_RECV, mbox_idx, (long)msg, msg_length, IGNORE, IGNORE);
 }
+
 /************************************************************/
