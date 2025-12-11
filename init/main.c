@@ -147,8 +147,8 @@ static void init_pcb(void)
     
     // for (int i = 0; i < tasknum && i < TASK_MAXNUM; i++) {
     for (int i = 0; i < sizeof(run_tasks)/sizeof(char *); i++) {
-        ptr_t kernel_sp = allocKernelPage(1) + PAGE_SIZE;
-        ptr_t user_sp = allocUserPage(1) + PAGE_SIZE;
+        ptr_t kernel_sp = allocPage(1) + PAGE_SIZE;
+        ptr_t user_sp = allocPage(1) + PAGE_SIZE;
         ptr_t entry_point = load_task_img_name(run_tasks[i]);
         // ptr_t entry_point = load_task_img_name(tasks[i].name);
         pcb[i] = (pcb_t){
@@ -226,6 +226,7 @@ static void init_syscall(void)
 static void kernel_brake(void)
 {
     disable_interrupt();
+    unlock_kernel();
     while (1)
         __asm__ volatile("wfi");
 }
@@ -276,7 +277,7 @@ int main(void)
         init_screen();
         printk("> [INIT] SCREEN initialization succeeded.\n");
 
-        do_exec("shell", 0, NULL);
+        // do_exec("shell", 0, NULL);
 
         unlock_kernel();
         wakeup_other_hart();
@@ -286,6 +287,8 @@ int main(void)
         setup_exception();
         cpu_id = 1;
         current_running->status = TASK_RUNNING;
+        current_running->cursor_x = 0;
+        current_running->cursor_y = 5;
     }
     
 

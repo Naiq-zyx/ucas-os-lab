@@ -124,8 +124,8 @@ pid_t do_exec(char *name, int argc, char *argv[])
 
     // 4. Alloc stacks
     if (p->kernel_stack_base == 0) {
-        p->kernel_stack_base = allocKernelPage(1);
-        p->user_stack_base = allocUserPage(1);
+        p->kernel_stack_base = allocPage(1);
+        p->user_stack_base = allocPage(1);
     }
     
     ptr_t kernel_sp = p->kernel_stack_base + PAGE_SIZE;

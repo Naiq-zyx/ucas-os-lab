@@ -65,7 +65,7 @@ static void ARRTIBUTE_BOOTKERNEL setup_vm()
     enable_vm();
 }
 
-extern uintptr_t _start[];
+extern void (_start)(int argc, char **argv);
 
 /*********** start here **************/
 int ARRTIBUTE_BOOTKERNEL boot_kernel(unsigned long mhartid)
@@ -77,7 +77,7 @@ int ARRTIBUTE_BOOTKERNEL boot_kernel(unsigned long mhartid)
     }
 
     /* enter kernel */
-    ((kernel_entry_t)pa2kva(_start))(mhartid);
+    ((kernel_entry_t)pa2kva((uintptr_t)_start))(mhartid);
 
     return 0;
 }

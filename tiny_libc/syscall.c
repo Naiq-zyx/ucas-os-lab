@@ -250,3 +250,15 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
 }
 
 /************************************************************/
+
+int sys_pipe_open(const char *name) {
+    return 0;
+}
+
+long sys_pipe_give_pages(int pipe_idx, void *src, size_t length) {
+    return 0l;
+}
+
+long sys_pipe_take_pages(int pipe_idx, void *dst, size_t length) {
+    return 0l;
+}
