@@ -241,7 +241,8 @@ int main(void)
         // Init symmetric multiprocessing (QAQ)
         smp_init();
         lock_kernel();
-        printk("> [SMP] hart %ld initialized.\n", get_current_cpu_id());
+        cpu_id = get_current_cpu_id();
+        printk("> [SMP] hart %ld initialized.\n", cpu_id);
 
         // Init task information (〃'▽'〃)
         init_task_info();
@@ -280,9 +281,9 @@ int main(void)
         unlock_kernel();
         wakeup_other_hart();
         lock_kernel();
-        cpu_id = 0;
     } else {
         lock_kernel();
+        setup_exception();
         cpu_id = 1;
         current_running->status = TASK_RUNNING;
     }
@@ -294,8 +295,7 @@ int main(void)
      * NOTE: if you use SMP, then every CPU core should call
      *  `kernel_brake()` to stop executing!
      */
-    printk("> [INIT] CPU #%u has entered kernel with VM!\n",
-        (unsigned int)get_current_cpu_id());
+    printk("> [INIT] CPU #%u has entered kernel with VM!\n", cpu_id);
     // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
     kernel_brake();
 
@@ -303,10 +303,7 @@ int main(void)
     // NOTE: The function of sstatus.sie is different from sie's
     bios_set_timer(get_ticks() + TIMER_INTERVAL);
 
-    if(cpu_id == 0)
-        printk("> [INIT] CPU 0 init succeeded.\n");
-    else 
-        printk("> [INIT] CPU 1 init succeeded.\n");
+    printk("> [INIT] CPU %u init succeeded.\n", cpu_id);
 
     unlock_kernel();
 

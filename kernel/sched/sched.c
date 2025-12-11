@@ -83,6 +83,7 @@ void do_scheduler(void)
     }
 
     next_proc->status = TASK_RUNNING;
+    next_proc->cpu_id = cpu_id;
 
     // TODO: [p2-task1] switch_to current_running
     
@@ -109,8 +110,11 @@ void do_sleep(uint32_t sleep_time)
 void do_block(list_node_t *pcb_node, list_head_t *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
-    list_del_node(pcb_node);
-    node_to_pcb(pcb_node)->status = TASK_BLOCKED;
+    pcb_t *p = node_to_pcb(pcb_node);
+    if (p->status == TASK_READY || p->status == TASK_BLOCKED) {
+        list_del_node(pcb_node);
+    }
+    p->status = TASK_BLOCKED;
     list_push_back(queue, pcb_node);
 }
 

@@ -223,12 +223,12 @@ void do_process_show()
             switch (pcb[i].status) {
                 case TASK_BLOCKED: status_str = "BLOCKED"; break;
                 case TASK_RUNNING: status_str = "RUNNING"; break;
-                case TASK_READY:   status_str = "READY"; break;
-                case TASK_EXITED:  status_str = "EXITED"; break;
+                case TASK_READY:   status_str = " READY "; break;
+                case TASK_EXITED:  status_str = " EXITED"; break;
                 default:           status_str = "UNKNOWN"; break;
             }
-            printk("[%d] PID : %d  STATUS : %s  MASK : 0x%x  NAME : %s\n",
-                   i, pcb[i].pid, status_str, 0, pcb[i].name);
+            printk("[%d] PID: %d  STATUS: %s  MASK: 0x%x  NAME: %s  CPU: %u\n",
+                   i, pcb[i].pid, status_str, pcb[i].cpu_mask, pcb[i].name, pcb[i].cpu_id);
         }
     }
 }
