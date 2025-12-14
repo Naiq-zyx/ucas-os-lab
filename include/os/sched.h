@@ -97,6 +97,9 @@ typedef struct pcb
     /* process id */
     pid_t pid;
 
+    /* page directory (root pgtable) kva */
+    uintptr_t pgdir;
+
     /* CPU hart id and mask */
     uint64_t cpu_id;
     uint64_t cpu_mask;

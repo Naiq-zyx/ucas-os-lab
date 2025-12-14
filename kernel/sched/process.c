@@ -12,9 +12,62 @@
 
 extern void ret_from_exception();
 
+static inline bool is_kernel_pgdir(uintptr_t pgdir)
+{
+    return pgdir == (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG);
+}
+
+static void release_user_memory(pcb_t *p)
+{
+    if (!p->pgdir || is_kernel_pgdir(p->pgdir)) {
+        return;
+    }
+
+    PTE *pgdir = (PTE *)p->pgdir;
+    size_t user_limit = NUM_PTE_ENTRY / 2;
+
+    for (size_t i = 0; i < user_limit; ++i) {
+        if (!get_attribute(pgdir[i], _PAGE_PRESENT)) {
+            continue;
+        }
+        uintptr_t pmd_pa = get_pa(pgdir[i]);
+        printk("[proc] releasing pgdir[%d] = 0x%x, pmd_pa = 0x%x\n", i, pgdir[i], pmd_pa);
+        PTE *pmd = (PTE *)pa2kva(pmd_pa);
+
+        for (size_t j = 0; j < NUM_PTE_ENTRY; ++j) {
+            if (!get_attribute(pmd[j], _PAGE_PRESENT)) {
+                continue;
+            }
+            uintptr_t pte_pa = get_pa(pmd[j]);
+            printk("[proc] releasing pmd[%d] = 0x%x, pte_pa = 0x%x\n", j, pmd[j], pte_pa);
+            PTE *pte = (PTE *)pa2kva(pte_pa);
+
+            for (size_t k = 0; k < NUM_PTE_ENTRY; ++k) {
+                if (!get_attribute(pte[k], _PAGE_PRESENT)) {
+                    continue;
+                }
+                uintptr_t leaf_pa = get_pa(pte[k]);
+                printk("[proc] releasing pte[%d] = 0x%x, leaf_pa = 0x%x\n", k, pte[k], leaf_pa);
+                freePage(pa2kva(leaf_pa));
+                pte[k] = 0;
+            }
+
+            freePage(pa2kva(pte_pa));
+            pmd[j] = 0;
+        }
+
+        freePage(pa2kva(pmd_pa));
+        pgdir[i] = 0;
+    }
+
+    freePage(p->pgdir);
+    p->pgdir = 0;
+}
+
 void init_pcb_stack(
-    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
-    pcb_t *pcb, int argc, char *argv[])
+    ptr_t kernel_stack, uintptr_t user_stack_top_va,
+    uintptr_t user_stack_base_va, uintptr_t user_stack_base_kva,
+    uintptr_t entry_point, pcb_t *pcb, int argc, char *argv[])
 {
     regs_context_t *pt_regs =
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
@@ -25,12 +78,13 @@ void init_pcb_stack(
     }
     
     pt_regs->regs[REG_RA] = (reg_t)entry_point;
-    pt_regs->regs[REG_SP] = (reg_t)user_stack;
+    pt_regs->regs[REG_SP] = (reg_t)user_stack_top_va;
     pt_regs->regs[REG_TP] = (reg_t)pcb;
     pt_regs->sepc = (reg_t)entry_point;
     pt_regs->sstatus = 0;
     pt_regs->sstatus &= ~SR_SPP;
     pt_regs->sstatus |= SR_SPIE;
+    pt_regs->sstatus |= SR_SUM;
 
     // Handle arguments
     // a0 = argc
@@ -45,24 +99,28 @@ void init_pcb_stack(
     // [ alignment ]
     // Low Address <- user_sp
     
-    uintptr_t current_sp = user_stack;
+    uintptr_t current_sp = user_stack_top_va;
     
     if (argc > 0) {
         current_sp -= (argc + 1) * sizeof(uintptr_t);
-        uintptr_t *argv_base = (uintptr_t *)current_sp;
+        uintptr_t argv_va = current_sp;
+        uintptr_t argv_kva = user_stack_base_kva + (argv_va - user_stack_base_va);
+        uintptr_t *argv_base = (uintptr_t *)argv_kva;
 
         for (int k = 0; k < argc; k++) {
             int len = strlen(argv[k]) + 1;
             current_sp -= len;
-            memcpy((uint8_t *)current_sp, (uint8_t *)argv[k], len);
-            argv_base[k] = current_sp;
+            uintptr_t arg_va = current_sp;
+            uintptr_t arg_kva = user_stack_base_kva + (arg_va - user_stack_base_va);
+            memcpy((uint8_t *)arg_kva, (uint8_t *)argv[k], len);
+            argv_base[k] = arg_va;
         }
         argv_base[argc] = 0;
         
         current_sp = ROUNDDOWN(current_sp, 128);
         
         pt_regs->regs[REG_A0] = (reg_t)argc;
-        pt_regs->regs[REG_A1] = (reg_t)argv_base;
+        pt_regs->regs[REG_A1] = (reg_t)argv_va;
         pt_regs->regs[REG_SP] = (reg_t)current_sp;
     } else {
         pt_regs->regs[REG_A0] = 0;
@@ -77,36 +135,66 @@ void init_pcb_stack(
     pt_switchto->regs[REG_SAVED_RA] = (reg_t)ret_from_exception;
     pt_switchto->regs[REG_SAVED_SP] = (reg_t)pt_regs;
     pcb->kernel_sp = (reg_t)pt_switchto;
-    pcb->user_sp = (reg_t)user_stack; // This is initial user_sp, but regs[SP] is what matters
+    pcb->user_sp = (reg_t)current_sp;
+    pcb->user_stack_base = user_stack_base_kva;
 }
 
 pid_t do_exec(char *name, int argc, char *argv[])
 {
-    // 1. Find free PCB
-    int i;
-    for (i = 0; i < NUM_MAX_TASK; i++) {
-        if (pcb[i].status == TASK_EXITED) {
+    if (!name) {
+        return -1;
+    }
+
+    int taskid = -1;
+    for (int t = 0; t < TASK_MAXNUM; t++) {
+        if (tasks[t].size == 0) {
+            continue;
+        }
+        if (strcmp(tasks[t].name, name) == 0) {
+            taskid = t;
             break;
         }
     }
-    if (i == NUM_MAX_TASK) {
-        printk("No more PCB!\n");
-        return 0;
-    }
-    
-    // 2. Load task
-    ptr_t entry_point = load_task_img_name(name);
-    if (entry_point == 0) {
+    if (taskid < 0) {
         printk("Task '%s' not found!\n", name);
-        return 0;
+        return -1;
     }
 
-    // 3. Init PCB
-    pcb_t *p = &pcb[i];
-    // If reusing, we might want to keep pid generation unique?
-    // But for now, let's just use index+1 or keep existing pid if reusing?
-    // Lab usually expects simple pid = index + 1.
-    p->pid = i + 1;
+    int slot = -1;
+    for (int i = 0; i < NUM_MAX_TASK; i++) {
+        if (pcb[i].status == TASK_EXITED) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0) {
+        printk("No more PCB!\n");
+        return -1;
+    }
+
+    pcb_t *p = &pcb[slot];
+    task_info_t *ti = &tasks[taskid];
+
+    if (p->kernel_stack_base == 0) {
+        p->kernel_stack_base = allocPage(1);
+    }
+
+    uintptr_t pgdir_kva = allocPage(1);
+    clear_pgdir(pgdir_kva);
+    share_pgtable(pgdir_kva, (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG));
+
+    uintptr_t entry_point = load_task_img(taskid, pgdir_kva);
+    if (entry_point == 0) {
+        printk("Task '%s' not found! No entry point.\n", name);
+        freePage(pgdir_kva);
+        return -1;
+    }
+
+    uintptr_t user_stack_base_va = USER_STACK_ADDR - PAGE_SIZE;
+    uintptr_t user_stack_base_kva = alloc_page_helper(user_stack_base_va, pgdir_kva);
+    uintptr_t user_stack_top_va = USER_STACK_ADDR;
+
+    p->pid = slot + 1;
     p->status = TASK_READY;
     p->cursor_x = 0;
     p->cursor_y = 0;
@@ -117,29 +205,20 @@ pid_t do_exec(char *name, int argc, char *argv[])
     p->stride = 0;
     p->pass = 0;
     p->lock_num = 0;
+    p->pgdir = pgdir_kva;
     strcpy(p->name, name);
-    
+
     p->wait_list.next = &p->wait_list;
     p->wait_list.prev = &p->wait_list;
 
-    // 4. Alloc stacks
-    if (p->kernel_stack_base == 0) {
-        p->kernel_stack_base = allocPage(1);
-        p->user_stack_base = allocPage(1);
-    }
-    
     ptr_t kernel_sp = p->kernel_stack_base + PAGE_SIZE;
-    ptr_t user_sp = p->user_stack_base + PAGE_SIZE;
+    init_pcb_stack(kernel_sp, user_stack_top_va, user_stack_base_va,
+                   user_stack_base_kva, entry_point, p, argc, argv);
 
-    // 5. Init stack context
-    init_pcb_stack(kernel_sp, user_sp, entry_point, p, argc, argv);
-
-    // 6. Add to ready queue
     list_push_back(&ready_queue, &p->list_node);
 
-    printl("[process] Initialized task %s pcb.\n", name);
-    printl("- kernel sp: 0x%x  base: 0x%x\n", p->kernel_sp, p->kernel_stack_base);
-    printl("- user sp:   0x%x  base: 0x%x\n", p->user_sp, p->user_stack_base);
+    printl("[process] Initialized task %s (pid=%d, entry=0x%lx).\n",
+           ti->name, p->pid, entry_point);
 
     return p->pid;
 }
@@ -173,20 +252,45 @@ int do_kill(pid_t pid)
     // Release and cleanup any mutex resources the process holds or waits for
     do_mutex_release_by_pcb(p);
 
+    bool killing_current = (p == current_running);
+    if (killing_current && !is_kernel_pgdir(p->pgdir)) {
+        set_satp(SATP_MODE_SV39, 0, PGDIR_PA >> NORMAL_PAGE_SHIFT);
+        local_flush_tlb_all();
+    }
+
+    release_user_memory(p);
+    p->user_sp = 0;
+    p->user_stack_base = 0;
+
     p->status = TASK_EXITED;
-    p->pid = 0; // Mark as unused? Or keep pid to avoid reuse immediately?
-    // If we set pid=0, do_waitpid might fail if it checks pid.
-    // But do_waitpid checks pcb[i].pid.
-    // Let's keep pid, but status is EXITED.
-    // Reuse logic in do_exec checks status == TASK_EXITED.
-    
+    p->pid = 0;
+    p->name[0] = '\0';
+    p->pgdir = is_kernel_pgdir(p->pgdir) ? p->pgdir : 0;
+    p->lock_num = 0;
+    p->cpu_id = 0;
+    p->cpu_mask = 0;
+    p->cursor_x = 0;
+    p->cursor_y = 0;
+    p->wakeup_time = 0;
+    p->workload = 0;
+    p->finished_round = 0;
+    p->weight = 0;
+    p->stride = 0;
+    p->pass = 0;
+    p->kernel_sp = 0;
+    p->user_sp = 0;
+
     // Wake up waiting processes
     while (!list_is_empty(&p->wait_list)) {
         list_node_t *node = p->wait_list.next;
         do_unblock(node);
     }
+    p->wait_list.next = &p->wait_list;
+    p->wait_list.prev = &p->wait_list;
+    p->list_node.next = &p->list_node;
+    p->list_node.prev = &p->list_node;
 
-    if (p == current_running) {
+    if (killing_current) {
         do_scheduler();
     }
 

@@ -60,6 +60,9 @@ static int run() {
         }
         if (cmd_argc > 1) {
             pid_t pid = sys_exec(cmd_argv[1], cmd_argc - 1, &cmd_argv[1]);
+            if (pid == -1) {
+                return -1;
+            }
             printf("Executing %s (pid = %d)\n", cmd_argv[1], pid);
             if (wait) {
                 printf("Waiting ...\n");

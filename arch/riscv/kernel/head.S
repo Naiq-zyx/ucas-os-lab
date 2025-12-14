@@ -15,6 +15,9 @@ ENTRY(_start)
   csrw CSR_SIP, zero
   addi a0, a0, 0
 
+  li  t0, SR_SUM
+  csrs CSR_SSTATUS, t0
+
   /* TODO: [p1-task2] setup C environment */
   
   csrr t0, CSR_MHARTID

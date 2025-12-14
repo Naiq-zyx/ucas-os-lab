@@ -62,7 +62,7 @@
    * Disable the FPU to detect illegal usage of floating point in kernel
    * space.
    */
-  li t0, SR_SUM | SR_FS
+  li t0, SR_FS
   csrc CSR_SSTATUS, t0
 
   /* update kernel_sp of the pcb */

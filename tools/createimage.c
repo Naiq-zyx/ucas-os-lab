@@ -28,6 +28,8 @@ typedef struct {
     uint32_t offset;
     uint64_t entry_point;
     uint16_t id;
+    uint64_t vaddr;
+    uint64_t memsz;
 } task_info_t;
 
 #define TASK_MAXNUM 16
@@ -47,6 +49,7 @@ static void read_phdr(Elf64_Phdr *phdr, FILE *fp, int ph, Elf64_Ehdr ehdr);
 static uint64_t get_entrypoint(Elf64_Ehdr ehdr);
 static uint32_t get_filesz(Elf64_Phdr phdr);
 static uint32_t get_memsz(Elf64_Phdr phdr);
+static uint32_t get_vaddr(Elf64_Phdr phdr);
 static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr);
 static void write_padding(FILE *img, int *phyaddr, int new_phyaddr);
 static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
@@ -111,7 +114,7 @@ static void create_image(int nfiles, char *files[])
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
 
-        int old_phyaddr = phyaddr;
+        int load_count = 0;
 
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
@@ -121,6 +124,21 @@ static void create_image(int nfiles, char *files[])
 
             if (phdr.p_type != PT_LOAD) continue;
 
+            load_count++;
+            assert(load_count == 1);
+
+            if (taskidx >= 0) {
+                taskinfo[taskidx] = (task_info_t) {
+                    .id = taskidx,
+                    .offset = phyaddr,
+                    .size = get_filesz(phdr),
+                    .entry_point = get_entrypoint(ehdr),
+                    .vaddr = get_vaddr(phdr),
+                    .memsz = get_memsz(phdr),
+                };
+                strncpy(taskinfo[taskidx].name, *files, sizeof(taskinfo[taskidx].name) - 1);
+            }
+
             /* write segment to the image */
             write_segment(phdr, fp, img, &phyaddr);
 
@@ -128,15 +146,6 @@ static void create_image(int nfiles, char *files[])
             if (strcmp(*files, "main") == 0) {
                 nbytes_kernel += get_filesz(phdr);
             }
-        }
-
-        if (taskidx >= 0) {
-            memset(&taskinfo[taskidx], 0, sizeof(task_info_t));
-            taskinfo[taskidx].id = taskidx;
-            strncpy(taskinfo[taskidx].name, *files, sizeof(taskinfo[taskidx].name) - 1);
-            taskinfo[taskidx].offset = old_phyaddr;
-            taskinfo[taskidx].size = phyaddr - old_phyaddr;
-            taskinfo[taskidx].entry_point = get_entrypoint(ehdr);
         }
 
         /* write padding bytes */
@@ -199,6 +208,11 @@ static uint32_t get_filesz(Elf64_Phdr phdr)
 static uint32_t get_memsz(Elf64_Phdr phdr)
 {
     return phdr.p_memsz;
+}
+
+static uint32_t get_vaddr(Elf64_Phdr phdr)
+{
+    return phdr.p_vaddr;
 }
 
 static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr)

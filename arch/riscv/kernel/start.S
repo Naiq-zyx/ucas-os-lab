@@ -22,7 +22,12 @@ ENTRY(_boot)
 
   la sp, boot_stack_top_base
 
-  csrr a0, CSR_MHARTID 
+  csrr a0, CSR_MHARTID
+  mv   t0, a0
+  li   t1, 4096
+  mul  t0, t0, t1
+  li   sp, boot_stack_top_base
+  add  sp, sp, t0
 
   // this will never return
   call boot_kernel

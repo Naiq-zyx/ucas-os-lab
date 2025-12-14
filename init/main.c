@@ -22,17 +22,24 @@
 #define NEWLINE "\n\r"
 #define COMMANDS "Commands: list | run <name> | batch list | batch add <line> | batch write <line> | batch run | q" NEWLINE
 
-int version = 2; // version must between 0 and 9
 char buf[VERSION_BUF];
 
 // Task info array
 task_info_t tasks[TASK_MAXNUM];
 static int tasknum = 0;
-char *run_tasks[] = {};
 static unsigned long batch_offset = 0;
 static unsigned int  batch_size   = 0;
 
-extern void ret_from_exception();
+static void bios_sd_read_chunked(uintptr_t kva, uint32_t sectors, uint32_t start)
+{
+    while (sectors) {
+        uint32_t chunk = sectors > 64 ? 64 : sectors;
+        bios_sd_read((unsigned long)kva2pa(kva), chunk, start);
+        kva += (uintptr_t)chunk * SECTOR_SIZE;
+        start += chunk;
+        sectors -= chunk;
+    }
+}
 
 static void init_jmptab(void)
 {
@@ -77,7 +84,7 @@ static void init_task_info(void)
     static uint8_t tmpbuf[SECTOR_SIZE];
 
     if (first_remain != 0) {
-        bios_sd_read((unsigned long)tmpbuf, 1, cur_sector);
+        bios_sd_read_chunked((uintptr_t)tmpbuf, 1, cur_sector);
         uint32_t read_size = SECTOR_SIZE - first_remain;
         if (read_size > bytes) read_size = bytes;
         memcpy(pdst, tmpbuf + first_remain, read_size);
@@ -86,95 +93,45 @@ static void init_task_info(void)
 
     uint32_t full_secs = bytes / SECTOR_SIZE;
     if (full_secs) {
-        bios_sd_read((unsigned long)pdst, full_secs, cur_sector);
+        bios_sd_read_chunked((uintptr_t)pdst, full_secs, cur_sector);
         uint32_t read_size = full_secs * SECTOR_SIZE;
         pdst += read_size; bytes -= read_size; cur_off += read_size; cur_sector += full_secs;
     }
 
     if (bytes) {
-        bios_sd_read((unsigned long)tmpbuf, 1, cur_sector);
+        bios_sd_read_chunked((uintptr_t)tmpbuf, 1, cur_sector);
         memcpy(pdst, tmpbuf, bytes);
     }
 
     // for (int i = 0; i < tasknum; i++) {
-    //     bios_putstr(tasks[i].name);
-    //     bios_putstr(NEWLINE);
+    //     printk("Task #%d: %s\n", i, tasks[i].name);
     // }
-
-}
-
-/************************************************************/
-static void init_pcb_stack(
-    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
-    pcb_t *pcb)
-{
-     /* TODO: [p2-task3] initialization of registers on kernel stack
-      * HINT: sp, ra, sepc, sstatus
-      * NOTE: To run the task in user mode, you should set corresponding bits
-      *     of sstatus(SPP, SPIE, etc.).
-      */
-    regs_context_t *pt_regs =
-        (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
-    for (int i = 0; i < REG_NUM; i++) {
-        pt_regs->regs[i] = 0;
-    }
-    pt_regs->regs[REG_RA] = (reg_t)entry_point;
-    pt_regs->regs[REG_SP] = (reg_t)user_stack;
-    pt_regs->regs[REG_TP] = (reg_t)pcb;
-    pt_regs->sepc = (reg_t)entry_point;
-    pt_regs->sstatus = 0;
-    pt_regs->sstatus &= ~SR_SPP;
-    pt_regs->sstatus |= SR_SPIE;
-
-    /* TODO: [p2-task1] set sp to simulate just returning from switch_to
-     * NOTE: you should prepare a stack, and push some values to
-     * simulate a callee-saved context.
-     */
-    switchto_context_t *pt_switchto =
-        (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
-    for (int i = 0; i < REG_SAVED_NUM; i++) {
-        pt_switchto->regs[i] = 0;
-    }
-    pt_switchto->regs[REG_SAVED_RA] = (reg_t)ret_from_exception;
-    pt_switchto->regs[REG_SAVED_SP] = (reg_t)pt_regs;
-    pcb->kernel_sp = (reg_t)pt_switchto;
-    pcb->user_sp = (reg_t)user_stack;
+    // latency(5);
 }
 
 static void init_pcb(void)
 {
-    /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    
-    // for (int i = 0; i < tasknum && i < TASK_MAXNUM; i++) {
-    for (int i = 0; i < sizeof(run_tasks)/sizeof(char *); i++) {
-        ptr_t kernel_sp = allocPage(1) + PAGE_SIZE;
-        ptr_t user_sp = allocPage(1) + PAGE_SIZE;
-        ptr_t entry_point = load_task_img_name(run_tasks[i]);
-        // ptr_t entry_point = load_task_img_name(tasks[i].name);
-        pcb[i] = (pcb_t){
-            .pid = i + 1,
-            .status = TASK_READY,
-            .cursor_x = 0,
-            .cursor_y = 0,
-            .wakeup_time = 0,
-        };
-        strcpy(pcb[i].name, run_tasks[i]);
+    for (int i = 0; i < NUM_MAX_TASK; ++i) {
+        pcb[i] = (pcb_t){0};
+        pcb[i].status = TASK_EXITED;
         pcb[i].wait_list.next = &pcb[i].wait_list;
         pcb[i].wait_list.prev = &pcb[i].wait_list;
-        list_push_back(&ready_queue, &pcb[i].list_node);
-        init_pcb_stack(kernel_sp, user_sp, entry_point, &pcb[i]);
+        pcb[i].list_node.next = &pcb[i].list_node;
+        pcb[i].list_node.prev = &pcb[i].list_node;
     }
 
-    /* TODO: [p2-task1] remember to initialize 'current_running' */
     current_running_array[0] = &pid0_pcb;
     current_running_array[1] = &s_pid0_pcb;
     strcpy(pid0_pcb.name, "init");
     pid0_pcb.wait_list.next = &pid0_pcb.wait_list;
     pid0_pcb.wait_list.prev = &pid0_pcb.wait_list;
     pid0_pcb.status = TASK_RUNNING;
+    pid0_pcb.pgdir = (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG);
+
     s_pid0_pcb.wait_list.next = &s_pid0_pcb.wait_list;
     s_pid0_pcb.wait_list.prev = &s_pid0_pcb.wait_list;
     s_pid0_pcb.status = TASK_READY;
+    s_pid0_pcb.pgdir = (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG);
 }
 
 static void init_syscall(void)
@@ -300,7 +257,13 @@ int main(void)
      */
     printk("> [INIT] CPU #%u has entered kernel with VM!\n", cpu_id);
     // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-    kernel_brake();
+    // kernel_brake();
+
+    if (cpu_id == 0) {
+        if (do_exec("shell", 0, NULL) == 0) {
+            printk("> [INIT] Failed to launch shell.\n");
+        }
+    }
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's

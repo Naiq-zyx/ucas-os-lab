@@ -17,6 +17,7 @@ pcb_t pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)pid0_stack[0],
     .user_sp = (ptr_t)pid0_stack[0],
+    .pgdir = (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG),
     .cpu_id = 0,
     .workload = 0,
     .weight = 1,
@@ -29,6 +30,7 @@ pcb_t s_pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)pid0_stack[1],
     .user_sp = (ptr_t)pid0_stack[1],
+    .pgdir = (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG),
     .cpu_id = 1,
     .workload = 0,
     .weight = 1,
@@ -87,6 +89,11 @@ void do_scheduler(void)
 
     // TODO: [p2-task1] switch_to current_running
     
+    if (prev_proc != next_proc) {
+        uintptr_t pgdir_pa = kva2pa(next_proc->pgdir);
+        set_satp(SATP_MODE_SV39, 0, pgdir_pa >> NORMAL_PAGE_SHIFT);
+        local_flush_tlb_all();
+    }
     current_running = next_proc;
     switch_to(prev_proc, next_proc);
 

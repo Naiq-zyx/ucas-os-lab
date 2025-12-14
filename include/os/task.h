@@ -18,6 +18,8 @@ typedef struct {
     uint32_t offset;        // byte offset in image where this task starts
     uint64_t entry_point;   // entry point (ELF e_entry)
     uint16_t id;            // task id
+    uint64_t vaddr;         // virtual address
+    uint64_t memsz;         // memory size
 } task_info_t;
 
 extern task_info_t tasks[TASK_MAXNUM];
