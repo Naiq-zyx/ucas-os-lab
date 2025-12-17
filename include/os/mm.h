@@ -37,6 +37,12 @@
 #define INIT_KERNEL_STACK 0xffffffc052000000
 #define FREEMEM_KERNEL (INIT_KERNEL_STACK + 2*PAGE_SIZE)
 
+#define SWAP_SECTOR_SIZE 512
+#define SWAP_SECTORS_PER_PAGE (PAGE_SIZE / SWAP_SECTOR_SIZE)
+#define SWAP_START_SEC 0x1000
+#define SWAP_MAX_PAGES ((MEM_SIZE * 1024 * 1024) / PAGE_SIZE)
+#define SWAP_INVALID_INDEX 0xffffffffu
+
 /* Rounding; only works for n = power of two */
 #define ROUND(a, n)     (((((uint64_t)(a))+(n)-1)) & ~((n)-1))
 #define ROUNDDOWN(a, n) (((uint64_t)(a)) & ~((n)-1))
@@ -61,7 +67,18 @@ extern void* kmalloc(size_t size);
 extern void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir);
 extern uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir);
 
+void set_max_memory(size_t bytes);
+uintptr_t get_max_memory(void);
+typedef struct {
+	uint64_t page_faults;
+	uint64_t swap_in;
+	uint64_t swap_out;
+} vm_stats_t;
+void get_vm_stats(vm_stats_t *stats);
 void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause);
+void mm_swap_detach_pte(PTE *pte);
+void mm_swap_release_slot(PTE entry);
+void mm_swap_remove_pgdir(uintptr_t pgdir);
 
 // TODO [P4-task4]: shm_page_get/dt */
 uintptr_t shm_page_get(int key);

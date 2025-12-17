@@ -1,8 +1,10 @@
 #include <os/mm.h>
 #include <os/string.h>
 #include <os/irq.h>
+#include <os/kernel.h>
 #include <printk.h>
 #include <csr.h>
+#include <assert.h>
 
 typedef struct free_page_node {
     struct free_page_node *next;
@@ -12,17 +14,210 @@ typedef struct free_page_node {
 static ptr_t kernMemCurr = FREEMEM_KERNEL;
 static free_page_node_t *free_page_list = NULL;
 
-ptr_t allocPage(int numPage)
+static const uintptr_t phys_mem_limit_max = FREEMEM_KERNEL + ((uintptr_t)MEM_SIZE << 20);
+static uintptr_t phys_mem_limit = FREEMEM_KERNEL + ((uintptr_t)MEM_SIZE << 20);
+static vm_stats_t vm_stats = {0};
+
+typedef struct swap_queue_node {
+    struct swap_queue_node *prev;
+    struct swap_queue_node *next;
+    PTE *pte;
+    uintptr_t kva;
+    uintptr_t va;
+    uintptr_t pgdir;
+} swap_queue_node_t;
+
+static swap_queue_node_t swap_nodes[SWAP_MAX_PAGES];
+static swap_queue_node_t *swap_free_nodes = NULL;
+static swap_queue_node_t *swap_queue_head = NULL;
+static swap_queue_node_t *swap_queue_tail = NULL;
+static uint8_t swap_slot_bitmap[SWAP_MAX_PAGES];
+static bool swap_initialized = false;
+
+static void swap_lazy_init(void)
 {
-    if (numPage == 1 && free_page_list != NULL) {
-        free_page_node_t *node = free_page_list;
-        free_page_list = node->next;
-        return (ptr_t)node;
+    if (swap_initialized) {
+        return;
     }
 
-    // align PAGE_SIZE
+    for (size_t i = 0; i < SWAP_MAX_PAGES; ++i) {
+        swap_nodes[i].prev = NULL;
+        swap_nodes[i].next = swap_free_nodes;
+        swap_free_nodes = &swap_nodes[i];
+        swap_slot_bitmap[i] = 0;
+    }
+
+    swap_queue_head = NULL;
+    swap_queue_tail = NULL;
+    swap_initialized = true;
+}
+
+static swap_queue_node_t *swap_node_alloc(void)
+{
+    swap_lazy_init();
+    if (swap_free_nodes == NULL) {
+        return NULL;
+    }
+
+    swap_queue_node_t *node = swap_free_nodes;
+    swap_free_nodes = node->next;
+    node->prev = NULL;
+    node->next = NULL;
+    return node;
+}
+
+static void swap_node_free(swap_queue_node_t *node)
+{
+    if (node == NULL) {
+        return;
+    }
+    node->prev = NULL;
+    node->next = swap_free_nodes;
+    swap_free_nodes = node;
+}
+
+static void swap_queue_push(swap_queue_node_t *node)
+{
+    if (node == NULL) {
+        return;
+    }
+
+    node->prev = swap_queue_tail;
+    node->next = NULL;
+
+    if (swap_queue_tail != NULL) {
+        swap_queue_tail->next = node;
+    } else {
+        swap_queue_head = node;
+    }
+    swap_queue_tail = node;
+}
+
+static void swap_queue_remove(swap_queue_node_t *node)
+{
+    if (node == NULL) {
+        return;
+    }
+
+    if (node->prev != NULL) {
+        node->prev->next = node->next;
+    } else {
+        swap_queue_head = node->next;
+    }
+
+    if (node->next != NULL) {
+        node->next->prev = node->prev;
+    } else {
+        swap_queue_tail = node->prev;
+    }
+
+    node->prev = NULL;
+    node->next = NULL;
+}
+
+static swap_queue_node_t *swap_find_node(PTE *pte)
+{
+    for (swap_queue_node_t *node = swap_queue_head; node != NULL; node = node->next) {
+        if (node->pte == pte) {
+            return node;
+        }
+    }
+    return NULL;
+}
+
+static void swap_detach_node(PTE *pte)
+{
+    swap_queue_node_t *node = swap_find_node(pte);
+    if (node != NULL) {
+        swap_queue_remove(node);
+        swap_node_free(node);
+    }
+}
+
+static int swap_slot_alloc(void)
+{
+    swap_lazy_init();
+    for (size_t i = 0; i < SWAP_MAX_PAGES; ++i) {
+        if (swap_slot_bitmap[i] == 0) {
+            swap_slot_bitmap[i] = 1;
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static void swap_slot_free(uint32_t idx)
+{
+    if (idx >= SWAP_MAX_PAGES) {
+        return;
+    }
+    swap_slot_bitmap[idx] = 0;
+}
+
+static inline uint32_t swap_index_to_sector(uint32_t idx)
+{
+    return SWAP_START_SEC + idx * SWAP_SECTORS_PER_PAGE;
+}
+
+static void swap_enqueue_page(uintptr_t pgdir, uintptr_t va, PTE *pte, uintptr_t kva)
+{
+    swap_queue_node_t *node = swap_node_alloc();
+    if (node == NULL) {
+        printk("[swap] queue exhausted, cannot track va=0x%lx\n", va);
+        return;
+    }
+
+    node->pgdir = pgdir;
+    node->va = va;
+    node->pte = pte;
+    node->kva = kva;
+    swap_queue_push(node);
+}
+
+static bool swap_out(void);
+static bool swap_in(uintptr_t pgdir, uintptr_t va, PTE *pte);
+static void swap_release_slot(PTE entry);
+static void swap_remove_nodes_by_pgdir(uintptr_t pgdir);
+
+ptr_t allocPage(int numPage)
+{
+    if (numPage <= 0) {
+        return 0;
+    }
+
+    if (numPage == 1) {
+        while (1) {
+            if (free_page_list != NULL) {
+                free_page_node_t **prev = &free_page_list;
+                while (*prev != NULL) {
+                    ptr_t candidate = (ptr_t)(*prev);
+                    if (candidate + PAGE_SIZE <= phys_mem_limit) {
+                        free_page_node_t *node = *prev;
+                        *prev = node->next;
+                        return (ptr_t)node;
+                    }
+                    prev = &(*prev)->next;
+                }
+            }
+
+            ptr_t ret = ROUND(kernMemCurr, PAGE_SIZE);
+            if (ret + PAGE_SIZE <= phys_mem_limit) {
+                kernMemCurr = ret + PAGE_SIZE;
+                return ret;
+            }
+
+            if (!swap_out()) {
+                return 0;
+            }
+        }
+    }
+
     ptr_t ret = ROUND(kernMemCurr, PAGE_SIZE);
-    kernMemCurr = ret + numPage * PAGE_SIZE;
+    ptr_t next = ret + (ptr_t)numPage * PAGE_SIZE;
+    if (next > phys_mem_limit) {
+        return 0;
+    }
+    kernMemCurr = next;
     return ret;
 }
 
@@ -57,6 +252,135 @@ void *kmalloc(size_t size)
 
     size_t pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
     return (void *)allocPage((int)pages);
+}
+
+void set_max_memory(size_t bytes)
+{
+    if (bytes == 0) {
+        phys_mem_limit = phys_mem_limit_max;
+        return;
+    }
+
+    size_t aligned = ROUND(bytes, PAGE_SIZE);
+    uintptr_t candidate = FREEMEM_KERNEL + aligned;
+    if (candidate > phys_mem_limit_max) {
+        candidate = phys_mem_limit_max;
+    }
+    uintptr_t minimum = FREEMEM_KERNEL + PAGE_SIZE;
+    if (candidate < minimum) {
+        candidate = minimum;
+    }
+    phys_mem_limit = candidate;
+}
+
+uintptr_t get_max_memory(void)
+{
+    if (phys_mem_limit <= FREEMEM_KERNEL) {
+        return 0;
+    }
+    return phys_mem_limit - FREEMEM_KERNEL;
+}
+
+static bool swap_out(void)
+{
+    swap_lazy_init();
+
+    swap_queue_node_t *victim = swap_queue_head;
+    while (victim != NULL) {
+        PTE *pte = victim->pte;
+        if (pte != NULL && get_attribute(*pte, _PAGE_PRESENT) != 0) {
+            break;
+        }
+        swap_queue_node_t *stale = victim;
+        victim = victim->next;
+        swap_queue_remove(stale);
+        swap_node_free(stale);
+    }
+
+    if (victim == NULL) {
+        return false;
+    }
+
+    int slot = swap_slot_alloc();
+    if (slot < 0) {
+        printk("[swap] no free swap slot for va=0x%lx\n", victim->va);
+        return false;
+    }
+
+    uintptr_t pa = kva2pa(victim->kva);
+    uint32_t sector = swap_index_to_sector((uint32_t)slot);
+    if (bios_sd_write((unsigned long)pa, SWAP_SECTORS_PER_PAGE, sector) != 0) {
+        printk("[swap] write failed for va=0x%lx slot=%d\n", victim->va, slot);
+        swap_slot_free((uint32_t)slot);
+        return false;
+    }
+
+    pte_encode_swap(victim->pte, (uint32_t)slot);
+    local_flush_tlb_all();
+
+    uintptr_t freed_kva = victim->kva;
+    swap_queue_remove(victim);
+    swap_node_free(victim);
+
+    freePage(freed_kva);
+    vm_stats.swap_out++;
+    return true;
+}
+
+static bool swap_in(uintptr_t pgdir, uintptr_t va, PTE *pte)
+{
+    if (!pte_is_swapped(*pte)) {
+        return true;
+    }
+
+    uint32_t index = pte_decode_swap(*pte);
+    ptr_t page_kva = allocPage(1);
+    if (page_kva == 0) {
+        printk("[swap] alloc page failed while swapping in va=0x%lx\n", va);
+        return false;
+    }
+
+    uintptr_t pa = kva2pa(page_kva);
+    uint32_t sector = swap_index_to_sector(index);
+    if (bios_sd_read((unsigned long)pa, SWAP_SECTORS_PER_PAGE, sector) != 0) {
+        printk("[swap] read failed for va=0x%lx slot=%u\n", va, index);
+        freePage(page_kva);
+        return false;
+    }
+
+    swap_slot_free(index);
+
+    set_pfn(pte, pa >> NORMAL_PAGE_SHIFT);
+    *pte &= ~_PAGE_SWAP;
+    set_attribute(pte, _PAGE_PRESENT);
+    local_flush_tlb_all();
+
+    swap_enqueue_page(pgdir, va, pte, page_kva);
+    vm_stats.swap_in++;
+    return true;
+}
+
+static void swap_release_slot(PTE entry)
+{
+    if (!pte_is_swapped(entry)) {
+        return;
+    }
+    uint32_t index = pte_decode_swap(entry);
+    swap_slot_free(index);
+}
+
+static void swap_remove_nodes_by_pgdir(uintptr_t pgdir)
+{
+    swap_lazy_init();
+    swap_queue_node_t *node = swap_queue_head;
+    while (node != NULL) {
+        swap_queue_node_t *next = node->next;
+        if (node->pgdir == pgdir) {
+            swap_queue_remove(node);
+            swap_node_free(node);
+        }
+        node = next;
+    }
 }
 
 
@@ -120,6 +444,10 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
                                    _PAGE_EXEC | _PAGE_USER | _PAGE_ACCESSED |
                                    _PAGE_DIRTY);
 
+    if ((va & KERNEL_VA_TAG) != KERNEL_VA_TAG) {
+        swap_enqueue_page(pgdir, va, &pte_page[vpn0], page_kva);
+    }
+
     return page_kva;
 }
 
@@ -136,8 +464,8 @@ static inline bool check_va(uintptr_t va)
         return false;
 
     // check if va is within addr space that can be allocated
-    if (va >= USER_STACK_ADDR)
-        return false;
+    // if (va >= USER_STACK_ADDR)
+    //     return false;
 
     return true;
 }
@@ -183,15 +511,37 @@ void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause)
         return;
     }
 
+    vm_stats.page_faults++;
     uintptr_t va = ROUNDDOWN(badva, PAGE_SIZE);
-    uintptr_t page_kva = alloc_page_helper(va, current->pgdir);
-    if (page_kva == 0) {
-        handle_other(regs, badva, scause);
-        return;
-    }
 
     PTE *pte = walk_leaf_pte(current->pgdir, va);
     if (pte == NULL) {
+        if (alloc_page_helper(va, current->pgdir) == 0) {
+            handle_other(regs, badva, scause);
+            return;
+        }
+        pte = walk_leaf_pte(current->pgdir, va);
+        if (pte == NULL) {
+            handle_other(regs, badva, scause);
+            return;
+        }
+    }
+
+    if (get_attribute(*pte, _PAGE_PRESENT) == 0) {
+        if (pte_is_swapped(*pte)) {
+            if (!swap_in(current->pgdir, va, pte)) {
+                handle_other(regs, badva, scause);
+                return;
+            }
+        } else {
+            if (alloc_page_helper(va, current->pgdir) == 0) {
+                handle_other(regs, badva, scause);
+                return;
+            }
+        }
+    }
+
+    if (get_attribute(*pte, _PAGE_PRESENT) == 0) {
         handle_other(regs, badva, scause);
         return;
     }
@@ -220,6 +570,37 @@ void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause)
     *pte = pte_val;
 
     local_flush_tlb_page(va);
+}
+
+void mm_swap_detach_pte(PTE *pte)
+{
+    swap_detach_node(pte);
+}
+
+void mm_swap_release_slot(PTE entry)
+{
+    swap_release_slot(entry);
+}
+
+void mm_swap_remove_pgdir(uintptr_t pgdir)
+{
+    swap_remove_nodes_by_pgdir(pgdir);
+}
+
+
+void get_vm_stats(vm_stats_t *stats)
+{
+    if (stats == NULL)
+        return ;
+    printl("stats addr = 0x%lx\n", stats);
+    printl("pf=%lu, in=%lu, out=%lu\n",
+        vm_stats.page_faults,
+        vm_stats.swap_in,
+        vm_stats.swap_out);
+    stats->page_faults = vm_stats.page_faults;
+    stats->swap_in = vm_stats.swap_in;
+    stats->swap_out = vm_stats.swap_out;
+    printl("stats ended.\n");
 }
 
 uintptr_t shm_page_get(int key)

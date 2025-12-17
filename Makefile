@@ -9,7 +9,7 @@ PROJECT_IDX	= 4
 # -----------------------------------------------------------------------
 
 SHELL       = /bin/sh
-DISK        = /dev/sde
+DISK        = /dev/sdf
 TTYUSB1     = /dev/ttyUSB1
 DIR_OSLAB   = $(HOME)/ucas-os-lab/OSLab-RISC-V
 DIR_QEMU    = $(DIR_OSLAB)/qemu
@@ -119,9 +119,9 @@ ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
 # Top-level Rules
 # -----------------------------------------------------------------------
 
-all: dirs elf image asm # floppy
+all: dirs elf image asm padding # floppy
 
-re-all: clean dirs elf image asm # floppy
+re-all: clean all # floppy
 
 dirs:
 	@mkdir -p $(DIR_BUILD)
@@ -196,3 +196,7 @@ image: $(ELF_CREATEIMAGE) $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	cd $(DIR_BUILD) && ./$(<F) --extended $(filter-out $(<F), $(^F))
 
 .PHONY: image
+
+padding:
+	dd if=/dev/zero of=$(DIR_BUILD)/image oflag=append conv=notrunc bs=16MB count=1
+.PHONY: padding

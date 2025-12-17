@@ -64,6 +64,7 @@ static inline void set_satp(
                                  */
 #define _PAGE_DIRTY (1 << 7)    /* Set by hardware on any write */
 #define _PAGE_SOFT (1 << 8)     /* Reserved for software */
+#define _PAGE_SWAP _PAGE_SOFT
 
 #define _PAGE_PFN_SHIFT 10lu
 #define _PAGE_FLAGS_MASK ((1lu << _PAGE_PFN_SHIFT) - 1)
@@ -99,6 +100,7 @@ static inline uintptr_t pa2kva(uintptr_t pa)
 static inline uint64_t get_pa(PTE entry)
 {
     /* TODO: [P4-task1] */
+    assert((entry & _PAGE_PRESENT) != 0);
     return (entry >> _PAGE_PFN_SHIFT) << NORMAL_PAGE_SHIFT;
 }
 
@@ -130,6 +132,25 @@ static inline void clear_pgdir(uintptr_t pgdir_addr)
 {
     /* TODO: [P4-task1] */
     memset((void *)pgdir_addr, 0, NORMAL_PAGE_SIZE);
+}
+
+static inline bool pte_is_swapped(PTE entry)
+{
+    return (entry & _PAGE_SWAP) && ((entry & _PAGE_PRESENT) == 0);
+}
+
+static inline void pte_encode_swap(PTE *entry, uint32_t index)
+{
+    uint64_t flags = *entry & _PAGE_FLAGS_MASK;
+    flags &= ~_PAGE_PRESENT;
+    flags |= _PAGE_SWAP;
+    *entry = ((uint64_t)index << _PAGE_PFN_SHIFT) | flags;
+}
+
+static inline uint32_t pte_decode_swap(PTE entry)
+{
+    assert(pte_is_swapped(entry));
+    return (uint32_t)(entry >> _PAGE_PFN_SHIFT);
 }
 
 #endif  // PGTABLE_H

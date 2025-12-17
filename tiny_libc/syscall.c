@@ -117,6 +117,16 @@ void sys_set_sche_workload(int length)
     invoke_syscall(SYSCALL_SET_WORKLOAD, length, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
+void sys_set_max_memory(size_t bytes)
+{
+    invoke_syscall(SYSCALL_SET_MAX_MEMORY, (long)bytes, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
+void sys_get_vm_stats(vm_stats_t *stats)
+{
+    invoke_syscall(SYSCALL_GET_VM_STATS, (long)stats, IGNORE, IGNORE, IGNORE, IGNORE);
+}
+
 /************************************************************/
 #ifdef S_CORE
 pid_t  sys_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2)

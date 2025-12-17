@@ -43,13 +43,17 @@ static void release_user_memory(pcb_t *p)
             PTE *pte = (PTE *)pa2kva(pte_pa);
 
             for (size_t k = 0; k < NUM_PTE_ENTRY; ++k) {
-                if (!get_attribute(pte[k], _PAGE_PRESENT)) {
-                    continue;
+                PTE entry = pte[k];
+                if (get_attribute(entry, _PAGE_PRESENT)) {
+                    uintptr_t leaf_pa = get_pa(entry);
+                    printl("[proc] releasing pte[%d] = 0x%x, leaf_pa = 0x%x\n", k, entry, leaf_pa);
+                    mm_swap_detach_pte(&pte[k]);
+                    freePage(pa2kva(leaf_pa));
+                    pte[k] = 0;
+                } else if (pte_is_swapped(entry)) {
+                    mm_swap_release_slot(entry);
+                    pte[k] = 0;
                 }
-                uintptr_t leaf_pa = get_pa(pte[k]);
-                printl("[proc] releasing pte[%d] = 0x%x, leaf_pa = 0x%x\n", k, pte[k], leaf_pa);
-                freePage(pa2kva(leaf_pa));
-                pte[k] = 0;
             }
 
             freePage(pa2kva(pte_pa));
@@ -60,6 +64,7 @@ static void release_user_memory(pcb_t *p)
         pgdir[i] = 0;
     }
 
+    mm_swap_remove_pgdir(p->pgdir);
     freePage(p->pgdir);
     p->pgdir = 0;
 }
