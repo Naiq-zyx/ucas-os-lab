@@ -174,7 +174,7 @@ static void init_syscall(void)
     syscall[SYSCALL_MBOX_SEND]      = (long (*)())do_mbox_send;
     syscall[SYSCALL_MBOX_RECV]      = (long (*)())do_mbox_recv;
     // memory syscalls
-    syscall[SYSCALL_GET_VM_STATS]   = (long (*)())get_vm_stats;
+    syscall[SYSCALL_GET_VM_STATS]   = (long (*)())get_vm_stat;
     syscall[SYSCALL_SET_MAX_MEMORY] = (long (*)())set_max_memory;
 }
 /************************************************************/

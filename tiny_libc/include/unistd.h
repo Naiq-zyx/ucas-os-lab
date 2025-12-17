@@ -19,7 +19,7 @@ void sys_mutex_acquire(int mutex_idx);
 void sys_mutex_release(int mutex_idx);
 void sys_set_sche_workload(int length);
 void sys_set_max_memory(size_t bytes);
-void sys_get_vm_stats(vm_stats_t *stats);
+vm_stats_t sys_get_vm_stats(void);
 
 /************************************************************/
 /* TODO: [P3 task1] ps, read */

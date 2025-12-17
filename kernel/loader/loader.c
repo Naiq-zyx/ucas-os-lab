@@ -43,6 +43,10 @@ uintptr_t load_task_img(int taskid, uintptr_t pgdir)
     uintptr_t page_base = ROUNDDOWN(seg_start, PAGE_SIZE);
     for (; page_base < seg_end; page_base += PAGE_SIZE) {
         uintptr_t page_kva = alloc_page_helper(page_base, pgdir);
+        if (page_kva == 0) {
+            printk("[loader] OOM while mapping 0x%lx\n", page_base);
+            return 0;
+        }
 
         uintptr_t content_start = max(page_base, seg_start);
         uintptr_t content_end = min(page_base + PAGE_SIZE, seg_end);

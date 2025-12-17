@@ -32,7 +32,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 
-#define SHELL_BEGIN 20
+#define SHELL_BEGIN 30
 #define COMMAND_MAXLEN 100
 
 static char *cmd_argv[16];

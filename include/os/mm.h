@@ -74,7 +74,7 @@ typedef struct {
 	uint64_t swap_in;
 	uint64_t swap_out;
 } vm_stats_t;
-void get_vm_stats(vm_stats_t *stats);
+uint64_t get_vm_stat(int field);
 void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause);
 void mm_swap_detach_pte(PTE *pte);
 void mm_swap_release_slot(PTE entry);

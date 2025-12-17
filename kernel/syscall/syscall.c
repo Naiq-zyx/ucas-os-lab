@@ -17,7 +17,7 @@ void handle_syscall(regs_context_t *regs, uint64_t interrupt, uint64_t scause)
     long arg3 = regs->regs[REG_A3];
     long arg4 = regs->regs[REG_A4];
 
-    printl("syscall[code=%d](%d, %d, %d, %d, %d)\n", code, arg0, arg1, arg2, arg3, arg4);
+    // printl("syscall[code=%d](%d, %d, %d, %d, %d)\n", code, arg0, arg1, arg2, arg3, arg4);
     
     long (*syscall_fn)(long, long, long, long, long) = syscall[code];
 

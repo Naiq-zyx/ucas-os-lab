@@ -33,6 +33,8 @@ static swap_queue_node_t *swap_queue_head = NULL;
 static swap_queue_node_t *swap_queue_tail = NULL;
 static uint8_t swap_slot_bitmap[SWAP_MAX_PAGES];
 static bool swap_initialized = false;
+static bool swap_in_progress = false;
+static PTE *current_swap_in_pte = NULL;
 
 static void swap_lazy_init(void)
 {
@@ -266,6 +268,12 @@ void set_max_memory(size_t bytes)
     if (candidate > phys_mem_limit_max) {
         candidate = phys_mem_limit_max;
     }
+    
+    // if (candidate < kernMemCurr) {
+    //     printk("[mm] set_max_memory: requested 0x%lx but in-use reaches 0x%lx; clamped.\n",
+    //            candidate, kernMemCurr);
+    //     candidate = kernMemCurr;
+    // }
     uintptr_t minimum = FREEMEM_KERNEL + PAGE_SIZE;
     if (candidate < minimum) {
         candidate = minimum;
@@ -288,13 +296,18 @@ static bool swap_out(void)
     swap_queue_node_t *victim = swap_queue_head;
     while (victim != NULL) {
         PTE *pte = victim->pte;
-        if (pte != NULL && get_attribute(*pte, _PAGE_PRESENT) != 0) {
-            break;
+        if (pte == NULL || get_attribute(*pte, _PAGE_PRESENT) == 0) {
+            swap_queue_node_t *stale = victim;
+            victim = victim->next;
+            swap_queue_remove(stale);
+            swap_node_free(stale);
+            continue;
         }
-        swap_queue_node_t *stale = victim;
-        victim = victim->next;
-        swap_queue_remove(stale);
-        swap_node_free(stale);
+        if (swap_in_progress && pte == current_swap_in_pte) {
+            victim = victim->next;
+            continue;
+        }
+        break;
     }
 
     if (victim == NULL) {
@@ -334,7 +347,15 @@ static bool swap_in(uintptr_t pgdir, uintptr_t va, PTE *pte)
     }
 
     uint32_t index = pte_decode_swap(*pte);
+    
+    swap_in_progress = true;
+    current_swap_in_pte = pte;
+    
     ptr_t page_kva = allocPage(1);
+    
+    swap_in_progress = false;
+    current_swap_in_pte = NULL;
+    
     if (page_kva == 0) {
         printk("[swap] alloc page failed while swapping in va=0x%lx\n", va);
         return false;
@@ -411,6 +432,9 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
 
     if (get_attribute(pgdir_kva[vpn2], _PAGE_PRESENT) == 0) {
         uintptr_t new_pmd = allocPage(1);
+        if (new_pmd == 0) {
+            return 0;
+        }
         clear_pgdir(new_pmd);
         pgdir_kva[vpn2] = 0;
         set_pfn(&pgdir_kva[vpn2], kva2pa(new_pmd) >> NORMAL_PAGE_SHIFT);
@@ -421,6 +445,9 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
 
     if (get_attribute(pmd[vpn1], _PAGE_PRESENT) == 0) {
         uintptr_t new_pt = allocPage(1);
+        if (new_pt == 0) {
+            return 0;
+        }
         clear_pgdir(new_pt);
         pmd[vpn1] = 0;
         set_pfn(&pmd[vpn1], kva2pa(new_pt) >> NORMAL_PAGE_SHIFT);
@@ -432,8 +459,15 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
     if (get_attribute(pte_page[vpn0], _PAGE_PRESENT) != 0) {
         return pa2kva(get_pa(pte_page[vpn0]));
     }
+    
+    if (pte_is_swapped(pte_page[vpn0])) {
+        return 0;  // 返回 0 表示需要 swap_in，不是真正的 OOM
+    }
 
     uintptr_t page_kva = allocPage(1);
+    if (page_kva == 0) {
+        return 0;
+    }
     uintptr_t page_pa = kva2pa(page_kva);
 
     memset((void *)page_kva, 0, PAGE_SIZE);
@@ -492,6 +526,7 @@ static PTE *walk_leaf_pte(uintptr_t pgdir, uintptr_t va)
 
 void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause)
 {
+    // printl("handle page fault\n");
     pcb_t *current = current_running;
     if (!current || current->pgdir == 0 ||
         current->pgdir == (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG)) {
@@ -515,10 +550,22 @@ void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause)
     uintptr_t va = ROUNDDOWN(badva, PAGE_SIZE);
 
     PTE *pte = walk_leaf_pte(current->pgdir, va);
+    
+    // 页表项不存在（页表还没建立）
     if (pte == NULL) {
-        if (alloc_page_helper(va, current->pgdir) == 0) {
-            handle_other(regs, badva, scause);
-            return;
+        uintptr_t kva = alloc_page_helper(va, current->pgdir);
+        if (kva == 0) {
+            // 重新获取 pte 检查
+            pte = walk_leaf_pte(current->pgdir, va);
+            if (pte != NULL && pte_is_swapped(*pte)) {
+                if (!swap_in(current->pgdir, va, pte)) {
+                    handle_other(regs, badva, scause);
+                    return;
+                }
+            } else {
+                handle_other(regs, badva, scause);
+                return;
+            }
         }
         pte = walk_leaf_pte(current->pgdir, va);
         if (pte == NULL) {
@@ -527,14 +574,19 @@ void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause)
         }
     }
 
+    // 页表项存在但页面不在内存中
     if (get_attribute(*pte, _PAGE_PRESENT) == 0) {
         if (pte_is_swapped(*pte)) {
+            // 页面被换出到 swap 空间，需要换入
             if (!swap_in(current->pgdir, va, pte)) {
                 handle_other(regs, badva, scause);
                 return;
             }
         } else {
-            if (alloc_page_helper(va, current->pgdir) == 0) {
+            // PTE 存在但既没有 PRESENT 也没有 SWAP 标记
+            // 这是一个新的页面请求，分配物理页
+            uintptr_t kva = alloc_page_helper(va, current->pgdir);
+            if (kva == 0) {
                 handle_other(regs, badva, scause);
                 return;
             }
@@ -588,19 +640,20 @@ void mm_swap_remove_pgdir(uintptr_t pgdir)
 }
 
 
-void get_vm_stats(vm_stats_t *stats)
+uint64_t get_vm_stat(int field)
 {
-    if (stats == NULL)
-        return ;
-    printl("stats addr = 0x%lx\n", stats);
-    printl("pf=%lu, in=%lu, out=%lu\n",
-        vm_stats.page_faults,
-        vm_stats.swap_in,
-        vm_stats.swap_out);
-    stats->page_faults = vm_stats.page_faults;
-    stats->swap_in = vm_stats.swap_in;
-    stats->swap_out = vm_stats.swap_out;
-    printl("stats ended.\n");
+    printl("vm_stat: pf=%lu, in=%lu, out=%lu\n",
+        vm_stats.page_faults, vm_stats.swap_in, vm_stats.swap_out);
+    switch (field) {
+    case 0:
+        return vm_stats.page_faults;
+    case 1:
+        return vm_stats.swap_in;
+    case 2:
+        return vm_stats.swap_out;
+    default:
+        return (uint64_t)-1;
+    }
 }
 
 uintptr_t shm_page_get(int key)

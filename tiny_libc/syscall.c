@@ -122,9 +122,13 @@ void sys_set_max_memory(size_t bytes)
     invoke_syscall(SYSCALL_SET_MAX_MEMORY, (long)bytes, IGNORE, IGNORE, IGNORE, IGNORE);
 }
 
-void sys_get_vm_stats(vm_stats_t *stats)
+vm_stats_t sys_get_vm_stats(void)
 {
-    invoke_syscall(SYSCALL_GET_VM_STATS, (long)stats, IGNORE, IGNORE, IGNORE, IGNORE);
+    vm_stats_t s;
+    s.page_faults = invoke_syscall(SYSCALL_GET_VM_STATS, 0, IGNORE, IGNORE, IGNORE, IGNORE);
+    s.swap_in     = invoke_syscall(SYSCALL_GET_VM_STATS, 1, IGNORE, IGNORE, IGNORE, IGNORE);
+    s.swap_out    = invoke_syscall(SYSCALL_GET_VM_STATS, 2, IGNORE, IGNORE, IGNORE, IGNORE);
+    return s;
 }
 
 /************************************************************/

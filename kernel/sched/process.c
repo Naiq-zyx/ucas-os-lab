@@ -197,6 +197,11 @@ pid_t do_exec(char *name, int argc, char *argv[])
 
     uintptr_t user_stack_base_va = USER_STACK_ADDR - PAGE_SIZE;
     uintptr_t user_stack_base_kva = alloc_page_helper(user_stack_base_va, pgdir_kva);
+    if (user_stack_base_kva == 0) {
+        printk("[process] OOM while allocating user stack for %s\n", ti->name);
+        freePage(pgdir_kva);
+        return -1;
+    }
     uintptr_t user_stack_top_va = USER_STACK_ADDR;
 
     p->pid = slot + 1;
