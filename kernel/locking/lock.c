@@ -61,6 +61,9 @@ int do_mutex_lock_init(int key)
     for (int i = 0; i < LOCK_NUM; i++) {
         if (mlocks[i].key == -1) {
             mlocks[i].key = key;
+            mlocks[i].lock.status = UNLOCKED;
+            mlocks[i].block_queue.next = &mlocks[i].block_queue;
+            mlocks[i].block_queue.prev = &mlocks[i].block_queue;
             return i;
         }
     }
@@ -90,9 +93,10 @@ static void do_mutex_lock_release_core(int mlock_idx)
     size_t lock_num = current_running->lock_num;
     for (int i = 0; i < lock_num; i++) {
         if (current_running->mlocks[i] == mlock) {
-            current_running->mlocks[i] = current_running->mlocks[lock_num];
-            current_running->mlocks[lock_num] = NULL;
-            current_running->lock_num--;
+            size_t last = lock_num - 1;
+            current_running->mlocks[i] = current_running->mlocks[last];
+            current_running->mlocks[last] = NULL;
+            current_running->lock_num = last;
             break;
         }
     }

@@ -63,6 +63,9 @@ void init_exception()
         exc_table[i] = handle_other;
     }
     exc_table[EXCC_SYSCALL] = handle_syscall;
+    exc_table[EXCC_INST_PAGE_FAULT] = handle_page_fault;
+    exc_table[EXCC_LOAD_PAGE_FAULT] = handle_page_fault;
+    exc_table[EXCC_STORE_PAGE_FAULT] = handle_page_fault;
 
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/

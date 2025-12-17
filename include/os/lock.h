@@ -30,7 +30,7 @@
 
 #include <os/list.h>
 
-#define LOCK_NUM 16
+#define LOCK_NUM 64
 
 typedef enum {
     UNLOCKED,

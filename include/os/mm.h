@@ -27,6 +27,7 @@
 #define MM_H
 
 #include <type.h>
+#include <os/sched.h>
 #include <pgtable.h>
 
 #define MAP_KERNEL 1
@@ -59,6 +60,8 @@ extern ptr_t allocLargePage(int numPage);
 extern void* kmalloc(size_t size);
 extern void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir);
 extern uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir);
+
+void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause);
 
 // TODO [P4-task4]: shm_page_get/dt */
 uintptr_t shm_page_get(int key);

@@ -31,7 +31,7 @@ static void release_user_memory(pcb_t *p)
             continue;
         }
         uintptr_t pmd_pa = get_pa(pgdir[i]);
-        printk("[proc] releasing pgdir[%d] = 0x%x, pmd_pa = 0x%x\n", i, pgdir[i], pmd_pa);
+        printl("[proc] releasing pgdir[%d] = 0x%x, pmd_pa = 0x%x\n", i, pgdir[i], pmd_pa);
         PTE *pmd = (PTE *)pa2kva(pmd_pa);
 
         for (size_t j = 0; j < NUM_PTE_ENTRY; ++j) {
@@ -39,7 +39,7 @@ static void release_user_memory(pcb_t *p)
                 continue;
             }
             uintptr_t pte_pa = get_pa(pmd[j]);
-            printk("[proc] releasing pmd[%d] = 0x%x, pte_pa = 0x%x\n", j, pmd[j], pte_pa);
+            printl("[proc] releasing pmd[%d] = 0x%x, pte_pa = 0x%x\n", j, pmd[j], pte_pa);
             PTE *pte = (PTE *)pa2kva(pte_pa);
 
             for (size_t k = 0; k < NUM_PTE_ENTRY; ++k) {
@@ -47,7 +47,7 @@ static void release_user_memory(pcb_t *p)
                     continue;
                 }
                 uintptr_t leaf_pa = get_pa(pte[k]);
-                printk("[proc] releasing pte[%d] = 0x%x, leaf_pa = 0x%x\n", k, pte[k], leaf_pa);
+                printl("[proc] releasing pte[%d] = 0x%x, leaf_pa = 0x%x\n", k, pte[k], leaf_pa);
                 freePage(pa2kva(leaf_pa));
                 pte[k] = 0;
             }

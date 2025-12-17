@@ -1,5 +1,8 @@
 #include <os/mm.h>
 #include <os/string.h>
+#include <os/irq.h>
+#include <printk.h>
+#include <csr.h>
 
 typedef struct free_page_node {
     struct free_page_node *next;
@@ -118,6 +121,105 @@ uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir)
                                    _PAGE_DIRTY);
 
     return page_kva;
+}
+
+static inline bool check_va(uintptr_t va)
+{
+    // check if va is within user addr space
+    if ((va & KERNEL_VA_TAG) == KERNEL_VA_TAG)
+        return false;
+    
+    // check if va matches Sv39 addr format (bits 39-63 == bit 38)
+    uint64_t sign = (va >> 38) & 1ull;
+    uint64_t upper = va >> 39;
+    if (upper != (sign ? ((1ull << 25) - 1) : 0ull))
+        return false;
+
+    // check if va is within addr space that can be allocated
+    if (va >= USER_STACK_ADDR)
+        return false;
+
+    return true;
+}
+
+static PTE *walk_leaf_pte(uintptr_t pgdir, uintptr_t va)
+{
+    uintptr_t vpn2 = (va >> (NORMAL_PAGE_SHIFT + 2 * PPN_BITS)) & (NUM_PTE_ENTRY - 1);
+    uintptr_t vpn1 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS)) & (NUM_PTE_ENTRY - 1);
+    uintptr_t vpn0 = (va >> NORMAL_PAGE_SHIFT) & (NUM_PTE_ENTRY - 1);
+
+    PTE *l0 = (PTE *)pgdir;
+    if (get_attribute(l0[vpn2], _PAGE_PRESENT) == 0) {
+        return NULL;
+    }
+
+    PTE *l1 = (PTE *)pa2kva(get_pa(l0[vpn2]));
+    if (get_attribute(l1[vpn1], _PAGE_PRESENT) == 0) {
+        return NULL;
+    }
+
+    PTE *l2 = (PTE *)pa2kva(get_pa(l1[vpn1]));
+    return &l2[vpn0];
+}
+
+void handle_page_fault(regs_context_t *regs, uintptr_t badva, uintptr_t scause)
+{
+    pcb_t *current = current_running;
+    if (!current || current->pgdir == 0 ||
+        current->pgdir == (uintptr_t)(PGDIR_PA | KERNEL_VA_TAG)) {
+        handle_other(regs, badva, scause);
+        return;
+    }
+
+    if ((regs->sstatus & SR_SPP) != 0) {
+        handle_other(regs, badva, scause);
+        return;
+    }
+
+    if (!check_va(badva)) {
+        printk("pagefault: badva=0x%lx scause=%lu\n", badva, scause);
+        printk("Terminating (pid=%d)\n", current_running ? current_running->pid : -1);
+        do_exit();
+        return;
+    }
+
+    uintptr_t va = ROUNDDOWN(badva, PAGE_SIZE);
+    uintptr_t page_kva = alloc_page_helper(va, current->pgdir);
+    if (page_kva == 0) {
+        handle_other(regs, badva, scause);
+        return;
+    }
+
+    PTE *pte = walk_leaf_pte(current->pgdir, va);
+    if (pte == NULL) {
+        handle_other(regs, badva, scause);
+        return;
+    }
+
+    uint64_t pte_val = *pte;
+    pte_val &= ~_PAGE_FLAGS_MASK;
+
+    uint64_t perms = _PAGE_PRESENT | _PAGE_USER | _PAGE_ACCESSED | _PAGE_DIRTY;
+
+    switch (scause) {
+    case EXCC_INST_PAGE_FAULT:
+        perms |= _PAGE_READ | _PAGE_EXEC;
+        break;
+    case EXCC_LOAD_PAGE_FAULT:
+        perms |= _PAGE_READ | _PAGE_WRITE;
+        break;
+    case EXCC_STORE_PAGE_FAULT:
+        perms |= _PAGE_READ | _PAGE_WRITE;
+        break;
+    default:
+        handle_other(regs, badva, scause);
+        return;
+    }
+
+    pte_val |= perms;
+    *pte = pte_val;
+
+    local_flush_tlb_page(va);
 }
 
 uintptr_t shm_page_get(int key)
