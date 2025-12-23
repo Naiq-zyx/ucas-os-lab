@@ -6,3 +6,6 @@ build/
 
 # scripts
 *.sh
+
+.vscode
+*.txt
