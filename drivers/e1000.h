@@ -74,6 +74,7 @@ struct e1000_rx_desc {
 	uint8_t  errors;	/* Descriptor Errors */
 	uint16_t special;
 }__attribute__((packed));
+typedef struct e1000_rx_desc e1000_rx_desc_t;
 
 /* Receive Decriptor bit definitions */
 #define E1000_RXD_STAT_DD	    0x01	/* Descriptor Done */
