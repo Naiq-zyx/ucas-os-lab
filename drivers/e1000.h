@@ -106,6 +106,7 @@ struct e1000_tx_desc {
     uint8_t css;	    /* Checksum start */
     uint16_t special;
 }__attribute__((packed));
+typedef struct e1000_tx_desc e1000_tx_desc_t;
 
 /* Transmit Descriptor bit definitions */
 #define E1000_TXD_DTYP_D     0x00100000	/* Data Descriptor */

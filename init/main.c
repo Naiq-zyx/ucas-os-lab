@@ -19,6 +19,8 @@
 #include <type.h>
 #include <csr.h>
 #include <os/smp.h>
+#include <os/net.h>
+#include <plic.h>
 
 #define VERSION_BUF 50
 #define NEWLINE "\n\r"
@@ -178,6 +180,9 @@ static void init_syscall(void)
     // memory syscalls
     syscall[SYSCALL_GET_VM_STATS]   = (long (*)())get_vm_stat;
     syscall[SYSCALL_SET_MAX_MEMORY] = (long (*)())set_max_memory;
+    // net syscalls
+    syscall[SYSCALL_NET_SEND]       = (long (*)())do_net_send;
+    syscall[SYSCALL_NET_RECV]       = (long (*)())do_net_recv;
 }
 /************************************************************/
 
@@ -216,7 +221,7 @@ int main(void)
 
         // Read Flatten Device Tree (｡•ᴗ-)_
         time_base = bios_read_fdt(TIMEBASE);
-        e1000 = (volatile uint8_t *)bios_read_fdt(EHTERNET_ADDR);
+        e1000 = (volatile uint8_t *)bios_read_fdt(ETHERNET_ADDR);
         uint64_t plic_addr = bios_read_fdt(PLIC_ADDR);
         uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
         printk("> [INIT] e1000: %lx, plic_addr: %lx, nr_irqs: %lx.\n", e1000, plic_addr, nr_irqs);

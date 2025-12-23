@@ -53,8 +53,8 @@ QEMU_OPTS       = -nographic -machine virt -m 256M -kernel $(UBOOT) -bios none \
                      -D $(QEMU_LOG_FILE) -d oslab
 QEMU_DEBUG_OPT  = -s -S
 QEMU_SMP_OPT	= -smp 2
-QEMU_NET_OPT    = -netdev tap,id=mytap,ifname=tap0,script=${DIR_QEMU}/etc/qemu-ifup,downscript=${DIR_QEMU}/etc/qemu-ifdown \
-                    -device e1000,netdev=mytap
+QEMU_NET_OPT    = -netdev tap,id=mytap,ifname=tap0,script=no,downscript=no \
+                    -device e1000,netdev=mytap,romfile=
 
 # -----------------------------------------------------------------------
 # UCAS-OS Entrypoints and Variables
@@ -121,7 +121,7 @@ ELF_CREATEIMAGE = $(DIR_BUILD)/$(notdir $(SRC_CREATEIMAGE:.c=))
 # Top-level Rules
 # -----------------------------------------------------------------------
 
-all: dirs elf image asm padding # floppy
+all: dirs elf image asm # floppy
 
 re-all: clean all # floppy
 
@@ -149,7 +149,7 @@ run-smp:
 
 run-net:
 	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
-	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_NET_OPT) $(QEMU_SMP_OPT)
+	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_NET_OPT)
 
 debug:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT)
