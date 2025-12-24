@@ -70,7 +70,7 @@ int screen_getchar(void)
     int ch;
 
     while ((ch = bios_getchar()) == -1)
-        do_scheduler();
+        return -1;
     if (ch == '\r')
         ch = '\n';
     screen_write_ch((char)ch);

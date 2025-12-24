@@ -148,7 +148,7 @@ run-smp:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT)
 
 run-net:
-	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
+	# -@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
 	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_NET_OPT)
 
 debug:
@@ -158,8 +158,8 @@ debug-smp:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT) $(QEMU_DEBUG_OPT)
 
 debug-net:
-	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
-	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT) $(QEMU_NET_OPT) $(QEMU_SMP_OPT)
+	# -@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
+	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT) $(QEMU_NET_OPT)
 
 viewlog:
 	@if [ ! -e $(QEMU_LOG_FILE) ]; then touch $(QEMU_LOG_FILE); fi;
