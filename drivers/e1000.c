@@ -134,6 +134,7 @@ static void e1000_configure_rx(void)
     e1000_write_reg(e1000, E1000_RCTL, rctl);
 
     /* TODO: [p5-task4] Enable RXDMT0 Interrupt */
+    e1000_write_reg(e1000, E1000_IMS, E1000_IMS_RXDMT0);
 }
 
 /**
@@ -192,8 +193,9 @@ int e1000_transmit(void *txpacket, int length)
 int e1000_poll(void *rxbuffer)
 {
     /* TODO: [p5-task2] Receive one packet and put it into rxbuffer */
-    rx_tail = (rx_tail + 1) % RXDESCS;
-    struct e1000_rx_desc *desc = &rx_desc_array[rx_tail];
+    uint32_t next = (rx_tail + 1) % RXDESCS;
+    struct e1000_rx_desc *desc = &rx_desc_array[next];
+    /* Only advance the tail when a descriptor is actually ready. */
     if ((desc->status & E1000_RXD_STAT_DD) == 0) {
         return 0;
     }
@@ -202,13 +204,14 @@ int e1000_poll(void *rxbuffer)
     if (rx_len > RX_PKT_SIZE) {
         rx_len = RX_PKT_SIZE;
     }
-    memcpy((uint8_t *)rxbuffer, (const uint8_t *)rx_pkt_buffer[rx_tail], (uint32_t)rx_len);
+    memcpy((uint8_t *)rxbuffer, (const uint8_t *)rx_pkt_buffer[next], (uint32_t)rx_len);
 
     desc->status = 0;
     desc->length = 0;
     desc->errors = 0;
     local_flush_dcache();
 
+    rx_tail = next;
     e1000_write_reg(e1000, E1000_RDT, rx_tail);
 
     return rx_len;

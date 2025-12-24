@@ -8,6 +8,8 @@
 #include <screen.h>
 #include <csr.h>
 #include <os/smp.h>
+#include <os/net.h>
+#include <plic.h>
 
 handler_t irq_table[IRQC_COUNT];
 handler_t exc_table[EXCC_COUNT];
@@ -59,6 +61,12 @@ void handle_irq_ext(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p5-task4] external interrupt handler.
     // Note: plic_claim and plic_complete will be helpful ...
+    int hwirq = (int)plic_claim();
+    if (hwirq == 0) return;
+    if (hwirq == PLIC_E1000_QEMU_IRQ || hwirq == PLIC_E1000_PYNQ_IRQ) {
+        net_handle_irq();
+    }
+    plic_complete(hwirq);
 }
 
 void init_exception()
@@ -80,6 +88,7 @@ void init_exception()
     }
     irq_table[IRQC_S_SOFT] = handle_irq_s_soft;
     irq_table[IRQC_S_TIMER] = handle_irq_timer;
+    irq_table[IRQC_S_EXT] = handle_irq_ext;
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */
     setup_exception();
