@@ -15,8 +15,16 @@ struct ethhdr {
     uint16_t ether_type;            // protocol format
 };
 
+// Simplified reliable stream protocol
+#define NET_MAGIC 0x45
+#define NET_FLAG_DAT 0x01
+#define NET_FLAG_RSD 0x02
+#define NET_FLAG_ACK 0x04
+#define NET_DATA_OFFSET 54  // payload starts at the 55th byte of the frame
+
 void net_handle_irq(void);
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
 int do_net_send(void *txpacket, int length);
+int do_net_recv_stream(void *buffer, int *nbytes);
 
 #endif  // __INCLUDE_NET_H__
