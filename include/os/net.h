@@ -23,6 +23,7 @@ struct ethhdr {
 #define NET_DATA_OFFSET 54  // payload starts at the 55th byte of the frame
 
 void net_handle_irq(void);
+void check_recv_block(void);
 int do_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
 int do_net_send(void *txpacket, int length);
 int do_net_recv_stream(void *buffer, int *nbytes);

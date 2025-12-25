@@ -5,6 +5,8 @@
 #include <os/list.h>
 #include <os/smp.h>
 #include <os/net.h>
+#include <os/time.h>
+#include <printk.h>
 
 static LIST_HEAD(send_block_queue);
 static LIST_HEAD(recv_block_queue);
@@ -30,6 +32,7 @@ static int last_prefix_valid;
 static uint8_t last_frame[RX_PKT_SIZE];
 static int last_frame_len;
 static uint32_t max_seen;
+static uint32_t last_acked;
 
 static inline uint16_t load_u16(const uint8_t *p){ return ((uint16_t)p[0] << 8) | p[1]; }
 static inline uint32_t load_u32(const uint8_t *p){ return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
@@ -179,6 +182,18 @@ void net_handle_irq(void)
     }
 }
 
+void check_recv_block(void) {
+    list_node_t *node = recv_block_queue.next;
+    while (node != &recv_block_queue) {
+        list_node_t *next = node->next; // in case that node is moved into ready_queue
+        if (node_to_pcb(node)->wakeup_time && node_to_pcb(node)->wakeup_time <= get_timer()) {
+            // printk("[sched] recv_block_queue waking up pid = %d, wakeup_time = %lu. \n", node_to_pcb(node)->pid, node_to_pcb(node)->wakeup_time);
+            do_unblock(node);
+        }
+        node = next;
+    }
+}
+
 // Simplified reliable stream receive
 int do_net_recv_stream(void *buffer, int *nbytes)
 {
@@ -197,6 +212,7 @@ int do_net_recv_stream(void *buffer, int *nbytes)
         stream_active = 1;
         last_prefix_valid = 0;
         max_seen = 0;
+        last_acked = 0;
     }
 
     int advanced = 0;
@@ -204,7 +220,14 @@ int do_net_recv_stream(void *buffer, int *nbytes)
         int pkt_len = 0;
         uint8_t rxbuf[RX_PKT_SIZE];
         while ((pkt_len = e1000_poll(rxbuf)) <= 0) {
+            // periodic NACK if we are waiting for a missing seq and no traffic arrives
+            printl("[net] polling failed.\n");
+            if (expected_seq < max_seen || (total_size && expected_seq < total_size)) {
+                printl("[net] ... sending rsd for seq = %u\n", expected_seq);
+                send_rsd(expected_seq);
+            }
             do_block(&current_running->list_node, &recv_block_queue);
+            current_running->wakeup_time = get_timer() + 3;
             do_scheduler();
         }
 
@@ -221,6 +244,7 @@ int do_net_recv_stream(void *buffer, int *nbytes)
         }
 
         if (flags & NET_FLAG_DAT) {
+            printl("[net] received data packet: seq = %u\n", seq);
             // remember full frame for replies
             memcpy(last_prefix, rxbuf, NET_DATA_OFFSET);
             memcpy(last_frame, rxbuf, (size_t)pkt_len);
@@ -251,7 +275,8 @@ int do_net_recv_stream(void *buffer, int *nbytes)
                         }
                     }
                     if (seq == 0 && payload_len >= 4 && total_size == 0) {
-                        total_size = load_u32((uint8_t *)buffer);
+                        total_size = *(uint32_t *)buffer;   // local endian
+                        printl("[net] total size = %u\n", total_size);
                     }
                     if (seq + payload_len > max_seen) {
                         max_seen = seq + payload_len;
@@ -266,10 +291,19 @@ int do_net_recv_stream(void *buffer, int *nbytes)
             int found = 0;
             for (int i = 0; i < NET_MAX_PKTS; ++i) {
                 if (stream_meta[i].valid && stream_meta[i].seq == expected_seq) {
+                    printl("[net] valid packet: seq = %u\n", expected_seq);
+                    // for (int j = 0; j < stream_meta[i].len; j++) {
+                        // static char chtable[16] = "0123456789ABCDEF";
+                        // uint8_t byte = *((uint8_t *)buffer + seq + j);
+                        // printl("%c%c ", chtable[byte >> 4], chtable[byte & 0xf]);
+                        // printl("%c", byte);
+                        // if (j % 32 == 31)
+                        //     printl("\n");
+                    // }
+                    // printl("\n");
                     found = 1;
-                    uint16_t len = stream_meta[i].len;
                     stream_meta[i].valid = 0;
-                    expected_seq += len;
+                    expected_seq += stream_meta[i].len;
                     advanced = 1;
                     break;
                 }
@@ -277,20 +311,24 @@ int do_net_recv_stream(void *buffer, int *nbytes)
             if (!found) break;
         }
 
-        // send cumulative ACK for first missing byte
-        if (last_prefix_valid) {
+        // send cumulative ACK only when we have advanced
+        if (last_prefix_valid && expected_seq != last_acked) {
+            printl("[net] sending ack for seq = %u\n", expected_seq);
             send_ack(expected_seq);
+            last_acked = expected_seq;
         }
 
         // completion check
         if ((total_size && expected_seq >= total_size) || expected_seq >= (uint32_t)max_bytes) {
+            printl("[net] Streaming completed.\n");
             *nbytes = total_size ? (int)total_size : (int)expected_seq;
             stream_active = 0;
             return *nbytes;
         }
 
         // if hole remains within seen window, ask for retransmission of first missing
-        if (!advanced && last_prefix_valid && expected_seq < max_seen) {
+        if (!advanced && last_prefix_valid && (expected_seq < max_seen || (total_size && expected_seq < total_size))) {
+            printl("[net] sending rsd for seq = %u\n", expected_seq);
             send_rsd(expected_seq);
         }
     }

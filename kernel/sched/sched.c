@@ -7,6 +7,7 @@
 #include <printk.h>
 #include <assert.h>
 #include <util.h>
+#include <os/net.h>
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack[NR_CPUS] = {
@@ -52,6 +53,7 @@ void do_scheduler(void)
 {
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
     check_sleeping();
+    check_recv_block();
 
     /************************************************************/
     // TODO: [p5-task3] Check send/recv queue to unblock PCBs
