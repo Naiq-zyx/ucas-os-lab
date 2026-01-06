@@ -8,7 +8,7 @@ typedef uint64_t size_t;
 
 void sys_sleep(uint32_t time);
 void sys_yield(void);
-void sys_write(char *buff);
+void sys_screen_write(char *buff);
 void sys_move_cursor(int x, int y);
 void sys_reflush(void);
 void sys_clear(void);
@@ -24,7 +24,7 @@ vm_stats_t sys_get_vm_stats(void);
 /************************************************************/
 /* TODO: [P3 task1] ps, read */
 void sys_ps(void);
-int  sys_read(char *buf, int maxlen);
+// int  sys_read(char *buf, int maxlen);
 int  sys_getchar(void);
 
 /* TODO: [P3 task1] exec, exit, kill waitpid */
