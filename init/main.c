@@ -21,6 +21,7 @@
 #include <os/smp.h>
 #include <os/net.h>
 #include <plic.h>
+#include <os/fs.h>
 
 #define VERSION_BUF 50
 #define NEWLINE "\n\r"
@@ -163,15 +164,15 @@ static void init_syscall(void)
     syscall[SYSCALL_PS]             = (long (*)())do_process_show;
     syscall[SYSCALL_GETPID]         = (long (*)())do_getpid;
     // barrier syscalls
-    syscall[SYSCALL_BARR_INIT]        = (long (*)())do_barrier_init;
-    syscall[SYSCALL_BARR_WAIT]        = (long (*)())do_barrier_wait;
-    syscall[SYSCALL_BARR_DESTROY]     = (long (*)())do_barrier_destroy;
+    syscall[SYSCALL_BARR_INIT]      = (long (*)())do_barrier_init;
+    syscall[SYSCALL_BARR_WAIT]      = (long (*)())do_barrier_wait;
+    syscall[SYSCALL_BARR_DESTROY]   = (long (*)())do_barrier_destroy;
     // condition variable syscalls
-    syscall[SYSCALL_COND_INIT]       = (long (*)())do_condition_init;
-    syscall[SYSCALL_COND_WAIT]       = (long (*)())do_condition_wait;
-    syscall[SYSCALL_COND_SIGNAL]     = (long (*)())do_condition_signal;
-    syscall[SYSCALL_COND_BROADCAST]  = (long (*)())do_condition_broadcast;
-    syscall[SYSCALL_COND_DESTROY]    = (long (*)())do_condition_destroy;
+    syscall[SYSCALL_COND_INIT]      = (long (*)())do_condition_init;
+    syscall[SYSCALL_COND_WAIT]      = (long (*)())do_condition_wait;
+    syscall[SYSCALL_COND_SIGNAL]    = (long (*)())do_condition_signal;
+    syscall[SYSCALL_COND_BROADCAST] = (long (*)())do_condition_broadcast;
+    syscall[SYSCALL_COND_DESTROY]   = (long (*)())do_condition_destroy;
     // mailbox syscalls
     syscall[SYSCALL_MBOX_OPEN]      = (long (*)())do_mbox_open;
     syscall[SYSCALL_MBOX_CLOSE]     = (long (*)())do_mbox_close;
@@ -183,7 +184,22 @@ static void init_syscall(void)
     // net syscalls
     syscall[SYSCALL_NET_SEND]       = (long (*)())do_net_send;
     syscall[SYSCALL_NET_RECV]       = (long (*)())do_net_recv;
-    syscall[SYSCALL_NET_RECV_STREAM]= (long (*)())do_net_recv_stream;
+    syscall[SYSCALL_NET_RECV_STREAM] = (long (*)())do_net_recv_stream;
+    // file system syscalls
+    syscall[SYSCALL_FS_MKFS]        = (long (*)())do_mkfs;
+    syscall[SYSCALL_FS_STATFS]      = (long (*)())do_statfs;
+    syscall[SYSCALL_FS_CD]          = (long (*)())do_cd;
+    syscall[SYSCALL_FS_MKDIR]       = (long (*)())do_mkdir;
+    syscall[SYSCALL_FS_RMDIR]       = (long (*)())do_rmdir;
+    syscall[SYSCALL_FS_LS]          = (long (*)())do_ls;
+    syscall[SYSCALL_FS_PWD]         = (long (*)())do_pwd;
+    syscall[SYSCALL_FS_OPEN]        = (long (*)())do_open;
+    syscall[SYSCALL_FS_READ]        = (long (*)())do_read;
+    syscall[SYSCALL_FS_WRITE]       = (long (*)())do_write;
+    syscall[SYSCALL_FS_CLOSE]       = (long (*)())do_close;
+    syscall[SYSCALL_FS_LN]          = (long (*)())do_ln;
+    syscall[SYSCALL_FS_RM]          = (long (*)())do_rm;
+    syscall[SYSCALL_FS_LSEEK]       = (long (*)())do_lseek;
 }
 /************************************************************/
 
@@ -221,16 +237,16 @@ int main(void)
         printk("> [INIT] PCB initialization succeeded.\n");
 
         // Read Flatten Device Tree (｡•ᴗ-)_
-        time_base = bios_read_fdt(TIMEBASE);
-        e1000 = (volatile uint8_t *)bios_read_fdt(ETHERNET_ADDR);
-        uint64_t plic_addr = bios_read_fdt(PLIC_ADDR);
-        uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
-        printk("> [INIT] e1000: %lx, plic_addr: %lx, nr_irqs: %lx.\n", e1000, plic_addr, nr_irqs);
+        // time_base = bios_read_fdt(TIMEBASE);
+        // e1000 = (volatile uint8_t *)bios_read_fdt(ETHERNET_ADDR);
+        // uint64_t plic_addr = bios_read_fdt(PLIC_ADDR);
+        // uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
+        // printk("> [INIT] e1000: %lx, plic_addr: %lx, nr_irqs: %lx.\n", e1000, plic_addr, nr_irqs);
 
         // IOremap
-        plic_addr = (uintptr_t)ioremap((uint64_t)plic_addr, 0x4000 * NORMAL_PAGE_SIZE);
-        e1000 = (uint8_t *)ioremap((uint64_t)e1000, 8 * NORMAL_PAGE_SIZE);
-        printk("> [INIT] IOremap initialization succeeded.\n");
+        // plic_addr = (uintptr_t)ioremap((uint64_t)plic_addr, 0x4000 * NORMAL_PAGE_SIZE);
+        // e1000 = (uint8_t *)ioremap((uint64_t)e1000, 8 * NORMAL_PAGE_SIZE);
+        // printk("> [INIT] IOremap initialization succeeded.\n");
 
         // Init lock mechanism o(´^｀)o
         init_locks();
@@ -247,12 +263,12 @@ int main(void)
         printk("> [INIT] Interrupt processing initialization succeeded.\n");
 
         // TODO: [p5-task4] Init plic
-        plic_init(plic_addr, nr_irqs);
-        printk("> [INIT] PLIC initialized successfully. addr = 0x%lx, nr_irqs=0x%x\n", plic_addr, nr_irqs);
+        // plic_init(plic_addr, nr_irqs);
+        // printk("> [INIT] PLIC initialized successfully. addr = 0x%lx, nr_irqs=0x%x\n", plic_addr, nr_irqs);
 
         // Init network device
-        e1000_init();
-        printk("> [INIT] E1000 device initialized successfully.\n");
+        // e1000_init();
+        // printk("> [INIT] E1000 device initialized successfully.\n");
 
         // Init system call table (0_0)
         init_syscall();

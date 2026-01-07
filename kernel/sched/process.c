@@ -9,6 +9,7 @@
 #include <printk.h>
 #include <util.h>
 #include <os/lock.h>
+#include <os/fs.h>
 
 extern void ret_from_exception();
 
@@ -215,6 +216,7 @@ pid_t do_exec(char *name, int argc, char *argv[])
     p->stride = 0;
     p->pass = 0;
     p->lock_num = 0;
+    p->cwd_ino = (current_running && current_running->pid != 0) ? current_running->cwd_ino : ROOT_INO;
     p->pgdir = pgdir_kva;
     strcpy(p->name, name);
 
@@ -289,6 +291,7 @@ int do_kill(pid_t pid)
     p->pass = 0;
     p->kernel_sp = 0;
     p->user_sp = 0;
+    p->cwd_ino = ROOT_INO;
 
     // Wake up waiting processes
     while (!list_is_empty(&p->wait_list)) {

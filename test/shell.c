@@ -84,8 +84,43 @@ static int run() {
     } else if (strcmp(cmd_argv[0], "clear") == 0) {
         sys_clear();
         init_shell();
+    } else if (strcmp(cmd_argv[0], "mkfs") == 0) {
+        ret = sys_mkfs();
+    } else if (strcmp(cmd_argv[0], "statfs") == 0) {
+        ret = sys_statfs();
+    } else if (strcmp(cmd_argv[0], "cd") == 0) {
+        if (cmd_argc > 1) {
+            ret = sys_cd(cmd_argv[1]);
+        } else {
+            printf("cd: missing operand <dir>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "mkdir") == 0) {
+        if (cmd_argc > 1) {
+            ret = sys_mkdir(cmd_argv[1]);
+        } else {
+            printf("mkdir: missing operand <dir>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "rmdir") == 0) {
+        if (cmd_argc > 1) {
+            ret = sys_rmdir(cmd_argv[1]);
+        } else {
+            printf("rmdir: missing operand <dir>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "ls") == 0) {
+        int option = 0;
+        char *path = NULL;
+        for (int i = 1; i < cmd_argc; ++i) {
+            if (strcmp(cmd_argv[i], "-l") == 0) option = 1;
+            else path = cmd_argv[i];
+        }
+        ret = sys_ls(path, option);
+    } else if (strcmp(cmd_argv[0], "pwd") == 0) {
+        ret = sys_pwd();
     } else {
         printf("%s: unknown command\n", cmd_argv[0]);
+    }
+    if (ret < 0) {
+        printf("%s: failed (err=%d)\n", cmd_argv[0], ret);
     }
     return ret;
 }

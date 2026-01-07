@@ -134,6 +134,9 @@ typedef struct pcb
     size_t lock_num;
     mutex_lock_t *mlocks[LOCK_NUM];
 
+    /* working directory inode */
+    uint32_t cwd_ino;
+
 } pcb_t;
 
 /* ready queue to run */

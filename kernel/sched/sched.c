@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <util.h>
 #include <os/net.h>
+#include <os/fs.h>
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack[NR_CPUS] = {
@@ -25,6 +26,7 @@ pcb_t pid0_pcb = {
     .stride = 0,
     .pass = 0,
     .finished_round = 0,
+    .cwd_ino = ROOT_INO,
 };
 
 pcb_t s_pid0_pcb = {
@@ -38,6 +40,7 @@ pcb_t s_pid0_pcb = {
     .stride = 0,
     .pass = 0,
     .finished_round = 0,
+    .cwd_ino = ROOT_INO,
 };
 
 pcb_t *current_running_array[NR_CPUS];
