@@ -23,6 +23,10 @@
 #define S_IFREG 0x8000
 #define S_IFDIR 0x4000
 
+/* ls option flags */
+#define LS_OPT_LONG 0x1
+#define LS_OPT_ALL  0x2
+
 /* data structures of file system */
 typedef struct superblock {
     // TODO [P6-task1]: Implement the data structure of superblock

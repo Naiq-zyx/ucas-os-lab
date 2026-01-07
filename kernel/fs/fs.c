@@ -69,6 +69,16 @@ static inline int inode_is_dir(const inode_t *inode)
     return (inode->mode & S_IFDIR) != 0;
 }
 
+static void format_perm(uint16_t mode, char out[11])
+{
+    out[0] = (mode & S_IFDIR) ? 'd' : '-';
+    const char bits[3] = {'r', 'w', 'x'};
+    for (int i = 0; i < 9; ++i) {
+        out[i + 1] = (mode & (1u << (8 - i))) ? bits[i % 3] : '-';
+    }
+    out[10] = '\0';
+}
+
 static inline uint32_t data_block_to_lba(uint32_t data_block_idx)
 {
     return superblock.start_sector + superblock.data_offset +
@@ -829,6 +839,9 @@ int do_ls(char *path, int option)
         return -1;
     }
 
+    int show_all = (option & LS_OPT_ALL) != 0;
+    int long_fmt = (option & LS_OPT_LONG) != 0;
+
     uint32_t entries = inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
     static dentry_t buf[DENTRY_PER_BLOCK];
@@ -847,9 +860,17 @@ int do_ls(char *path, int option)
             if (remain < limit) limit = remain;
         }
         for (uint32_t i = 0; i < limit; ++i) {
-            if (buf[i].ino == 0) continue;
-            if (!option && buf[i].name[0] == '.') continue;
-            printk("%s\n", buf[i].name);
+            if (buf[i].name[0] == '\0') continue;
+            if (!show_all && buf[i].name[0] == '.') continue;
+
+            if (long_fmt) {
+                inode_t *child = &inode_table[buf[i].ino];
+                char perm[11];
+                format_perm(child->mode, perm);
+                printk("%s %u %u %s\n", perm, child->nlinks, child->size, buf[i].name);
+            } else {
+                printk("%s   ", buf[i].name);
+            }
         }
     }
 

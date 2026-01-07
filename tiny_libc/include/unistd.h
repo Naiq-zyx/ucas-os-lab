@@ -70,6 +70,10 @@ int sys_net_send(void *txpacket, int length);
 int sys_net_recv(void *rxbuffer, int pkt_num, int *pkt_lens);
 int sys_net_recv_stream(void *buffer, int *nbytes);
 
+/* ls option flags (keep in sync with kernel) */
+#define LS_OPT_LONG 0x1
+#define LS_OPT_ALL  0x2
+
 /* file system operations */
 int sys_mkfs(void);
 int sys_statfs(void);

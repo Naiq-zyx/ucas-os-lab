@@ -110,8 +110,14 @@ static int run() {
         int option = 0;
         char *path = NULL;
         for (int i = 1; i < cmd_argc; ++i) {
-            if (strcmp(cmd_argv[i], "-l") == 0) option = 1;
-            else path = cmd_argv[i];
+            if (cmd_argv[i][0] == '-') {
+                for (char *p = cmd_argv[i] + 1; *p; ++p) {
+                    if (*p == 'l') option |= LS_OPT_LONG;
+                    else if (*p == 'a') option |= LS_OPT_ALL;
+                }
+            } else {
+                path = cmd_argv[i];
+            }
         }
         ret = sys_ls(path, option);
     } else if (strcmp(cmd_argv[0], "pwd") == 0) {
