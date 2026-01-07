@@ -1047,7 +1047,7 @@ int do_ls(char *path, int option)
         }
     }
 
-    if (!long_fmt) printk("\n");
+    if (!long_fmt && count) printk("\n");
 
     FS_LOG("ls: done dir_ino=%u\n", target);
 

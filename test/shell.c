@@ -144,6 +144,18 @@ static int run() {
         } else {
             printf("cat: missing operand <file>\n");
         }
+    } else if (strcmp(cmd_argv[0], "rm") == 0) {
+        if (cmd_argc > 1) {
+            ret = sys_rm(cmd_argv[1]);
+        } else {
+            printf("rm: missing operand <file>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "ln") == 0) {
+        if (cmd_argc > 2) {
+            ret = sys_ln(cmd_argv[1], cmd_argv[2]);
+        } else {
+            printf("ln: missing operand <src> <dst>\n");
+        }
     } else if (strcmp(cmd_argv[0], "pwd") == 0) {
         ret = sys_pwd();
     } else {
