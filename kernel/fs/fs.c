@@ -7,6 +7,8 @@
 #include <pgtable.h>
 #include <printk.h>
 
+#define FS_LOG(fmt, ...) printl("[fs] " fmt, ##__VA_ARGS__)
+
 /* 默认文件系统布局参数 */
 #define FS_SIZE_BYTES (512 * 1024 * 1024UL)   /* 512MB */
 #define FS_START_SECTOR 0x20000               /* 64MB 偏移，避开内核镜像 */
@@ -88,6 +90,7 @@ static int read_superblock(superblock_t *sb)
     uint8_t sector_buf[SECTOR_SIZE];
     int ret = sd_read_sectors(FS_START_SECTOR, 1, sector_buf);
     if (ret) {
+        FS_LOG("read_superblock: sd_read fail ret=%d\n", ret);
         return -1;
     }
     memcpy((uint8_t *)sb, sector_buf, sizeof(superblock_t));
@@ -99,7 +102,11 @@ static int write_superblock(const superblock_t *sb)
     uint8_t sector_buf[SECTOR_SIZE];
     memset(sector_buf, 0, sizeof(sector_buf));
     memcpy(sector_buf, (uint8_t *)sb, sizeof(superblock_t));
-    return sd_write_sectors(FS_START_SECTOR, 1, sector_buf);
+    int ret = sd_write_sectors(FS_START_SECTOR, 1, sector_buf);
+    if (ret) {
+        FS_LOG("write_superblock: sd_write fail ret=%d\n", ret);
+    }
+    return ret;
 }
 
 static int read_block_bitmap(void)
@@ -162,7 +169,8 @@ static int write_data_block(uint32_t data_block_idx, const void *buf)
 
 static int alloc_block(void)
 {
-    for (uint32_t i = 0; i < superblock.total_block_num; ++i) {
+    // Reserve block 0 so that "0" can keep meaning "unused" in pointers
+    for (uint32_t i = 1; i < superblock.total_block_num; ++i) {
         if (!bitmap_test(block_bitmap, i)) {
             bitmap_set(block_bitmap, i);
             return i;
@@ -258,7 +266,7 @@ static int check_fs_ready(void)
     if (load_existing_fs() == 0) {
         return 0;
     }
-    printk("[fs] superblock missing, formatting...\n");
+    FS_LOG("superblock missing, formatting...\n");
     return do_mkfs();
 }
 
@@ -281,7 +289,7 @@ static int find_dentry(uint32_t dir_ino, const char *name, dentry_t *out, uint32
 
     uint32_t entries = dir_inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
-    dentry_t buf[DENTRY_PER_BLOCK];
+    static dentry_t buf[DENTRY_PER_BLOCK];
 
     for (uint32_t b = 0; b < blk_needed && b < N_DIRECT; ++b) {
         if (dir_inode->direct[b] == 0) {
@@ -296,7 +304,7 @@ static int find_dentry(uint32_t dir_ino, const char *name, dentry_t *out, uint32
             if (remain < limit) limit = remain;
         }
         for (uint32_t i = 0; i < limit; ++i) {
-            if (buf[i].ino != 0 && strcmp(buf[i].name, name) == 0) {
+            if (buf[i].name[0] != '\0' && strcmp(buf[i].name, name) == 0) {
                 if (out) memcpy((uint8_t *)out, (uint8_t *)&buf[i], sizeof(dentry_t));
                 if (blk_idx) *blk_idx = b;
                 if (pos_in_blk) *pos_in_blk = i;
@@ -316,7 +324,7 @@ static int find_name_by_ino(uint32_t dir_ino, uint32_t child_ino, char *name_out
 
     uint32_t entries = dir_inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
-    dentry_t buf[DENTRY_PER_BLOCK];
+    static dentry_t buf[DENTRY_PER_BLOCK];
 
     for (uint32_t b = 0; b < blk_needed && b < N_DIRECT; ++b) {
         if (dir_inode->direct[b] == 0) continue;
@@ -350,14 +358,14 @@ static int add_dentry(uint32_t dir_ino, const char *name, uint32_t child_ino)
 
     uint32_t entries = dir_inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
-    dentry_t buf[DENTRY_PER_BLOCK];
+    static dentry_t buf[DENTRY_PER_BLOCK];
 
     // Try to reuse empty slots first
     for (uint32_t b = 0; b < blk_needed && b < N_DIRECT; ++b) {
         if (dir_inode->direct[b] == 0) continue;
         if (read_directory_block(dir_inode->direct[b], buf)) return -1;
         for (uint32_t i = 0; i < DENTRY_PER_BLOCK; ++i) {
-            if (buf[i].ino == 0) {
+            if (buf[i].name[0] == '\0') {
                 buf[i].ino = child_ino;
                 strncpy(buf[i].name, name, MAX_NAME_LEN);
                 buf[i].name[MAX_NAME_LEN] = '\0';
@@ -409,7 +417,7 @@ static int remove_dentry(uint32_t dir_ino, const char *name)
     }
 
     uint32_t blk_idx = 0, pos = 0;
-    dentry_t buf[DENTRY_PER_BLOCK];
+    static dentry_t buf[DENTRY_PER_BLOCK];
     if (find_dentry(dir_ino, name, NULL, &blk_idx, &pos)) {
         return -1;
     }
@@ -432,7 +440,7 @@ static int directory_is_empty(uint32_t dir_ino)
 
     uint32_t entries = dir_inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
-    dentry_t buf[DENTRY_PER_BLOCK];
+    static dentry_t buf[DENTRY_PER_BLOCK];
 
     for (uint32_t b = 0; b < blk_needed && b < N_DIRECT; ++b) {
         if (dir_inode->direct[b] == 0) continue;
@@ -443,7 +451,7 @@ static int directory_is_empty(uint32_t dir_ino)
             if (remain < limit) limit = remain;
         }
         for (uint32_t i = 0; i < limit; ++i) {
-            if (buf[i].ino != 0 && strcmp(buf[i].name, ".") != 0 && strcmp(buf[i].name, "..") != 0) {
+            if (buf[i].name[0] != '\0' && strcmp(buf[i].name, ".") != 0 && strcmp(buf[i].name, "..") != 0) {
                 return 0;
             }
         }
@@ -544,6 +552,13 @@ int do_mkfs(void)
     setup_superblock_defaults();
     reset_metadata();
 
+    // Keep data block 0 unused to avoid confusing "block index 0" with "no block"
+    bitmap_set(block_bitmap, 0);
+
+    FS_LOG("mkfs: fs_size=%u start_sec=%u blk_map_off=%u ino_map_off=%u ino_off=%u data_off=%u\n",
+           superblock.fs_size, superblock.start_sector, superblock.block_map_offset,
+           superblock.inode_map_offset, superblock.inode_offset, superblock.data_offset);
+
     // 根目录 inode
     int root_ino = alloc_inode();
     if (root_ino != ROOT_INO) {
@@ -591,6 +606,10 @@ int do_mkfs(void)
            superblock.sz_inode, superblock.sz_dentry,
            superblock.total_block_num, superblock.total_inode_num);
 
+    FS_LOG("mkfs done: magic=0x%x inode_size=%u dentry_size=%u data_blocks=%u inode_num=%u\n",
+            superblock.magic, superblock.sz_inode, superblock.sz_dentry,
+            superblock.total_block_num, superblock.total_inode_num);
+
     return 0;  // do_mkfs succeeds
 }
 
@@ -614,6 +633,15 @@ int do_statfs(void)
            superblock.total_block_num, used_blocks, superblock.total_block_num - used_blocks);
     printk("[statfs] inodes: total=%u used=%u free=%u\n",
            superblock.total_inode_num, used_inodes, superblock.total_inode_num - used_inodes);
+    
+    FS_LOG("statfs: magic=0x%x size=%uB start=%u\n", superblock.magic, superblock.fs_size, superblock.start_sector);
+    FS_LOG("statfs: data_off=%u block_map=%u inode_map=%u inode_off=%u\n",
+        superblock.data_offset, superblock.block_map_offset, superblock.inode_map_offset, superblock.inode_offset);
+    FS_LOG("statfs: blocks total=%u used=%u free=%u\n",
+        superblock.total_block_num, used_blocks, superblock.total_block_num - used_blocks);
+    FS_LOG("statfs: inodes total=%u used=%u free=%u\n",
+        superblock.total_inode_num, used_inodes, superblock.total_inode_num - used_inodes);
+    
     return 0;  // do_statfs succeeds
 }
 
@@ -624,12 +652,17 @@ int do_cd(char *path)
 
     uint32_t target;
     if (resolve_path(path, &target)) {
+        FS_LOG("cd: resolve fail path=%s\n", path);
+        printk("cd: failed to access '%s'\n", path);
         return -1;
     }
     if (!inode_is_dir(&inode_table[target])) {
+        FS_LOG("cd: target not dir path=%s ino=%u\n", path, target);
+        printk("cd: '%s' is not a directory\n", path);
         return -1;
     }
     set_cwd_ino(target);
+    FS_LOG("cd: path=%s -> ino=%u\n", path, target);
     return 0;  // do_cd succeeds
 }
 
@@ -640,17 +673,35 @@ int do_mkdir(char *path)
 
     uint32_t parent_ino;
     char leaf[MAX_NAME_LEN + 1];
-    if (split_parent_child(path, &parent_ino, leaf)) return -1;
+    if (split_parent_child(path, &parent_ino, leaf)) {
+        FS_LOG("mkdir: parse fail path=%s\n", path);
+        printk("mkdir: invalid path '%s'\n", path);
+        return -1;
+    }
 
-    if (!inode_is_dir(&inode_table[parent_ino])) return -1;
-    if (find_dentry(parent_ino, leaf, NULL, NULL, NULL) == 0) return -1;
+    if (!inode_is_dir(&inode_table[parent_ino])) {
+        FS_LOG("mkdir: parent not dir parent=%u path=%s\n", parent_ino, path);
+        printk("mkdir: parent is not a directory\n");
+        return -1;
+    }
+    if (find_dentry(parent_ino, leaf, NULL, NULL, NULL) == 0) {
+        FS_LOG("mkdir: already exists parent=%u name=%s\n", parent_ino, leaf);
+        printk("mkdir: '%s' already exists\n", path);
+        return -1;
+    }
 
     int new_ino = alloc_inode();
-    if (new_ino < 0) return -1;
+    if (new_ino < 0) {
+        FS_LOG("mkdir: no free inode\n");
+        printk("mkdir: no free inode\n");
+        return -1;
+    }
 
     int blk = alloc_block();
     if (blk < 0) {
         free_inode(new_ino);
+        FS_LOG("mkdir: no free block\n");
+        printk("mkdir: no free block\n");
         return -1;
     }
 
@@ -669,15 +720,28 @@ int do_mkdir(char *path)
     strcpy(dentries[0].name, ".");
     dentries[1].ino = parent_ino;
     strcpy(dentries[1].name, "..");
-    if (write_directory_block(node->direct[0], dentries)) return -1;
+    if (write_directory_block(node->direct[0], dentries)) {
+        FS_LOG("mkdir: write new dir block fail\n");
+        printk("mkdir: failed to create '%s': error writing new dir block\n", path);
+        return -1;
+    }
 
-    if (add_dentry(parent_ino, leaf, (uint32_t)new_ino)) return -1;
+    if (add_dentry(parent_ino, leaf, (uint32_t)new_ino)) {
+        FS_LOG("mkdir: add dentry fail parent=%u name=%s\n", parent_ino, leaf);
+        printk("mkdir: failed to create '%s': error adding entry\n", path);
+        return -1;
+    }
 
     inode_t *parent = &inode_table[parent_ino];
     parent->nlinks += 1;
     parent->mtime = parent->ctime = (uint32_t)get_timer();
 
-    if (flush_all_metadata()) return -1;
+    if (flush_all_metadata()) {
+        FS_LOG("mkdir: flush metadata fail\n");
+        printk("mkdir: flush metadata fail\n");
+        return -1;
+    }
+    FS_LOG("mkdir: ok parent=%u name=%s ino=%d blk=%d\n", parent_ino, leaf, new_ino, blk);
     return 0;  // do_mkdir succeeds
 }
 
@@ -687,18 +751,42 @@ int do_rmdir(char *path)
     if (!path || !*path) return -1;
 
     uint32_t target;
-    if (resolve_path(path, &target)) return -1;
-    if (target == ROOT_INO) return -1; // can't remove root
+    if (resolve_path(path, &target)) {
+        FS_LOG("rmdir: resolve fail path=%s\n", path);
+        printk("rmdir: failed to remove '%s': no such directory\n", path);
+        return -1;
+    }
+    if (target == ROOT_INO) {
+        FS_LOG("rmdir: attempt remove root\n");
+        printk("rmdir: can't remove root\n", path);
+        return -1; // can't remove root
+    }
 
     inode_t *inode = &inode_table[target];
-    if (!inode_is_dir(inode)) return -1;
-    if (!directory_is_empty(target)) return -1;
+    if (!inode_is_dir(inode)) {
+        FS_LOG("rmdir: not dir path=%s ino=%u\n", path, target);
+        printk("rmdir: failed to remove '%s': not a directory\n", path);
+        return -1;
+    }
+    if (!directory_is_empty(target)) {
+        FS_LOG("rmdir: not empty path=%s ino=%u\n", path, target);
+        printk("rmdir: failed to remove '%s': directory not empty\n", path);
+        return -1;
+    }
 
     // remove from parent
     uint32_t parent_ino;
     char leaf[MAX_NAME_LEN + 1];
-    if (split_parent_child(path, &parent_ino, leaf)) return -1;
-    if (remove_dentry(parent_ino, leaf)) return -1;
+    if (split_parent_child(path, &parent_ino, leaf)) {
+        FS_LOG("rmdir: parse fail path=%s\n", path);
+        printk("rmdir: invalid path '%s'\n", path);
+        return -1;
+    }
+    if (remove_dentry(parent_ino, leaf)) {
+        FS_LOG("rmdir: remove dentry fail parent=%u name=%s\n", parent_ino, leaf);
+        printk("rmdir: failed to remove '%s': internal error\n", path);
+        return -1;
+    }
 
     inode_t *parent = &inode_table[parent_ino];
     if (parent->nlinks > 0) parent->nlinks -= 1;
@@ -712,30 +800,47 @@ int do_rmdir(char *path)
     }
     free_inode(target);
 
-    if (flush_all_metadata()) return -1;
+    if (flush_all_metadata()) {
+        FS_LOG("rmdir: flush metadata fail\n");
+        printk("rmdir: flush metadata fail\n");
+        return -1;
+    }
+    FS_LOG("rmdir: ok parent=%u name=%s ino=%u\n", parent_ino, leaf, target);
     return 0;  // do_rmdir succeeds
 }
 
 int do_ls(char *path, int option)
 {
-    (void)option;
     if (check_fs_ready()) return -1;
 
     uint32_t target = get_cwd_ino();
     if (path && *path) {
-        if (resolve_path(path, &target)) return -1;
+        if (resolve_path(path, &target)) {
+            FS_LOG("ls: resolve fail path=%s\n", path ? path : "");
+            printk("ls: failed to access '%s': no such directory\n", path ? path : "");
+            return -1;
+        }
     }
 
     inode_t *inode = &inode_table[target];
-    if (!inode_is_dir(inode)) return -1;
+    if (!inode_is_dir(inode)) {
+        FS_LOG("ls: not dir path=%s ino=%u\n", path ? path : "", target);
+        printk("ls: failed to access '%s': not a directory\n", path ? path : "");
+        return -1;
+    }
 
     uint32_t entries = inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
-    dentry_t buf[DENTRY_PER_BLOCK];
+    static dentry_t buf[DENTRY_PER_BLOCK];
+
+    FS_LOG("ls: dir_ino=%u entries=%u blocks=%u cwd=%u\n", target, entries, blk_needed, get_cwd_ino());
 
     for (uint32_t b = 0; b < blk_needed && b < N_DIRECT; ++b) {
         if (inode->direct[b] == 0) continue;
-        if (read_directory_block(inode->direct[b], buf)) return -1;
+        if (read_directory_block(inode->direct[b], buf)) {
+            printk("ls: I/O error\n");
+            return -1;
+        }
         uint32_t limit = DENTRY_PER_BLOCK;
         if (b == blk_needed - 1) {
             uint32_t remain = entries - b * DENTRY_PER_BLOCK;
@@ -743,10 +848,12 @@ int do_ls(char *path, int option)
         }
         for (uint32_t i = 0; i < limit; ++i) {
             if (buf[i].ino == 0) continue;
-            if (strcmp(buf[i].name, ".") == 0 || strcmp(buf[i].name, "..") == 0) continue;
+            if (!option && buf[i].name[0] == '.') continue;
             printk("%s\n", buf[i].name);
         }
     }
+
+    FS_LOG("ls: done dir_ino=%u\n", target);
 
     return 0;  // do_ls succeeds
 }
@@ -768,10 +875,12 @@ int do_pwd(void)
     while (cur != ROOT_INO && depth < 32) {
         dentry_t parent;
         if (find_dentry(cur, "..", &parent, NULL, NULL)) {
+            FS_LOG("pwd: cannot find .. for ino=%u\n", cur);
             return -1;
         }
 
         if (find_name_by_ino(parent.ino, cur, components[depth])) {
+            FS_LOG("pwd: cannot find name for parent=%u child=%u\n", parent.ino, cur);
             return -1;
         }
 
@@ -780,6 +889,7 @@ int do_pwd(void)
     }
 
     if (cur != ROOT_INO) {
+        FS_LOG("pwd: depth overflow\n");
         return -1; // exceeded max depth
     }
 
