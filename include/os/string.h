@@ -11,6 +11,8 @@ int strncmp(const char *str1, const char *str2, uint32_t n);
 char *strcpy(char *dest, const char *src);
 char *strncpy(char *dest, const char *src, int n);
 char *strcat(char *dest, const char *src);
+char *strstr(const char *haystack, const char *needle);
+char *strchr(const char *s, int c);
 int strlen(const char *src);
 
 #endif

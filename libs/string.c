@@ -93,3 +93,34 @@ char *strcat(char *dest, const char *src)
 
     return tmp;
 }
+
+char *strchr(const char *s, int c)
+{
+    while (*s) {
+        if (*s == (char)c) {
+            return (char *)s;
+        }
+        ++s;
+    }
+    return (c == 0) ? (char *)s : 0;
+}
+
+char *strstr(const char *haystack, const char *needle)
+{
+    if (!*needle) {
+        return (char *)haystack;
+    }
+
+    for (const char *h = haystack; *h; ++h) {
+        const char *p = h;
+        const char *q = needle;
+        while (*p && *q && *p == *q) {
+            ++p;
+            ++q;
+        }
+        if (!*q) {
+            return (char *)h;
+        }
+    }
+    return 0;
+}

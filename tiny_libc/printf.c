@@ -254,3 +254,27 @@ int putchar(int c)
     sys_reflush();
     return (unsigned char)c;
 }
+
+int vsnprintf(char *str, size_t size, const char *fmt, va_list va)
+{
+    return mini_vsnprintf(str, (unsigned int)size, fmt, va);
+}
+
+int snprintf(char *str, size_t size, const char *fmt, ...)
+{
+    va_list va;
+    va_start(va, fmt);
+    int ret = vsnprintf(str, size, fmt, va);
+    va_end(va);
+    return ret;
+}
+
+int sprintf(char *str, const char *fmt, ...)
+{
+    va_list va;
+    va_start(va, fmt);
+    /* Use a large buffer length; caller must ensure target is big enough. */
+    int ret = mini_vsnprintf(str, 0xFFFFFFFFu, fmt, va);
+    va_end(va);
+    return ret;
+}
