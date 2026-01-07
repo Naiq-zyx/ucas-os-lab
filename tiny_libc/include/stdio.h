@@ -17,5 +17,6 @@
 int printf(const char *fmt, ...);
 int vprintf(const char *fmt, va_list va);
 char *gets(char *buf, size_t n);
+int putchar(int c);
 
 #endif

@@ -246,3 +246,11 @@ int printf(const char *fmt, ...)
 
     return ret;
 }
+
+int putchar(int c)
+{
+    char buff[2] = {(unsigned char)c, '\0'};
+    sys_screen_write(buff);
+    sys_reflush();
+    return (unsigned char)c;
+}

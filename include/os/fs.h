@@ -75,7 +75,8 @@ typedef struct fdesc {
     int used;         // 是否正在被使用
     int flags;        // O_RDONLY / O_WRONLY / O_RDWR
     uint32_t ino;     // 关联的 inode 编号
-    uint32_t offset;  // 当前读写偏移（字节）
+    uint32_t roffset; // 当前读偏移（字节）
+    uint32_t woffset; // 当前写偏移（字节）
 } fdesc_t;
 
 /* modes of do_open */

@@ -120,6 +120,30 @@ static int run() {
             }
         }
         ret = sys_ls(path, option);
+    } else if (strcmp(cmd_argv[0], "touch") == 0) {
+        if (cmd_argc > 1) {
+            int fd = sys_open(cmd_argv[1], O_RDWR);
+            if (fd >= 0) sys_close(fd);
+            else ret = fd;
+        } else {
+            printf("touch: missing operand <file>\n");
+        }
+    } else if (strcmp(cmd_argv[0], "cat") == 0) {
+        if (cmd_argc > 1) {
+            int fd = sys_open(cmd_argv[1], O_RDONLY);
+            if (fd < 0) {
+                ret = fd;
+            } else {
+                char buf[128];
+                int n;
+                while ((n = sys_read(fd, buf, sizeof(buf))) > 0) {
+                    for (int i = 0; i < n; ++i) putchar(buf[i]);
+                }
+                sys_close(fd);
+            }
+        } else {
+            printf("cat: missing operand <file>\n");
+        }
     } else if (strcmp(cmd_argv[0], "pwd") == 0) {
         ret = sys_pwd();
     } else {

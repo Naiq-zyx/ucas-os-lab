@@ -23,6 +23,7 @@
 #define DATA_BLOCKS (TOTAL_BLOCKS - SUPERBLOCK_BLOCKS - BLOCK_MAP_BLOCKS - INODE_MAP_BLOCKS - INODE_TABLE_BLOCKS)
 
 #define DENTRY_PER_BLOCK (BLOCK_SIZE / sizeof(dentry_t))
+#define PTRS_PER_BLOCK (BLOCK_SIZE / sizeof(uint32_t))
 
 static fdesc_t fdesc_array[NUM_FDESCS];
 static superblock_t superblock;
@@ -557,6 +558,162 @@ static int split_parent_child(const char *path, uint32_t *parent_ino, char *leaf
     return 0;
 }
 
+static void free_inode_blocks(inode_t *inode)
+{
+    static uint32_t tbl[PTRS_PER_BLOCK];
+    static uint32_t tbl2[PTRS_PER_BLOCK];
+
+    // direct
+    for (int i = 0; i < N_DIRECT; ++i) {
+        if (inode->direct[i]) {
+            free_block(inode->direct[i]);
+            inode->direct[i] = 0;
+        }
+    }
+
+    // single indirect
+    for (int i = 0; i < N_INDIRECT; ++i) {
+        if (inode->indirect[i]) {
+            if (read_data_block(inode->indirect[i], tbl) == 0) {
+                for (uint32_t j = 0; j < PTRS_PER_BLOCK; ++j) {
+                    if (tbl[j]) free_block(tbl[j]);
+                }
+            }
+            free_block(inode->indirect[i]);
+            inode->indirect[i] = 0;
+        }
+    }
+
+    // double indirect (single level of doubly)
+    for (int i = 0; i < N_D_INDIRECT; ++i) {
+        if (inode->doubly_indirect[i]) {
+            if (read_data_block(inode->doubly_indirect[i], tbl) == 0) {
+                for (uint32_t j = 0; j < PTRS_PER_BLOCK; ++j) {
+                    if (tbl[j]) {
+                        if (read_data_block(tbl[j], tbl2) == 0) {
+                            for (uint32_t k = 0; k < PTRS_PER_BLOCK; ++k) {
+                                if (tbl2[k]) free_block(tbl2[k]);
+                            }
+                        }
+                        free_block(tbl[j]);
+                    }
+                }
+            }
+            free_block(inode->doubly_indirect[i]);
+            inode->doubly_indirect[i] = 0;
+        }
+    }
+
+    inode->blocks = 0;
+    inode->size = 0;
+}
+
+static int alloc_zero_block(void)
+{
+    int nb = alloc_block();
+    if (nb < 0) return -1;
+    static uint8_t zero[BLOCK_SIZE];
+    if (write_data_block((uint32_t)nb, zero)) return -1;
+    return nb;
+}
+
+static int get_data_block(inode_t *inode, uint32_t lbn, int alloc, uint32_t *blk_out)
+{
+    // lbn: logical block number within file
+    uint32_t blk = 0;
+
+    if (lbn < N_DIRECT) {
+        if (inode->direct[lbn] == 0 && alloc) {
+            int nb = alloc_zero_block();
+            if (nb < 0) return -1;
+            inode->direct[lbn] = (uint32_t)nb;
+            inode->blocks++;
+        }
+        blk = inode->direct[lbn];
+        if (blk_out) *blk_out = blk;
+        return 0;
+    }
+
+    lbn -= N_DIRECT;
+
+    // Single indirect
+    static uint32_t single_tbl[PTRS_PER_BLOCK];
+    static uint32_t double_tbl[PTRS_PER_BLOCK];
+    uint32_t per = PTRS_PER_BLOCK;
+    if (lbn < N_INDIRECT * per) {
+        uint32_t which = lbn / per;
+        uint32_t off = lbn % per;
+
+        if (inode->indirect[which] == 0) {
+            if (!alloc) { if (blk_out) *blk_out = 0; return 0; }
+            int nb = alloc_zero_block();
+            if (nb < 0) return -1;
+            inode->indirect[which] = (uint32_t)nb;
+            inode->blocks++;
+        }
+
+        if (read_data_block(inode->indirect[which], single_tbl)) return -1;
+
+        blk = single_tbl[off];
+        if (blk == 0 && alloc) {
+            int nb = alloc_zero_block();
+            if (nb < 0) return -1;
+            blk = (uint32_t)nb;
+            single_tbl[off] = blk;
+            inode->blocks++;
+            if (write_data_block(inode->indirect[which], single_tbl)) return -1;
+        }
+
+        if (blk_out) *blk_out = blk;
+        return 0;
+    }
+
+    lbn -= N_INDIRECT * per;
+
+    // Double indirect (only one)
+    uint32_t per2 = per * per;
+    if (lbn >= N_D_INDIRECT * per2) {
+        return -1; // out of range
+    }
+
+    if (inode->doubly_indirect[0] == 0) {
+        if (!alloc) { if (blk_out) *blk_out = 0; return 0; }
+        int nb = alloc_zero_block();
+        if (nb < 0) return -1;
+        inode->doubly_indirect[0] = (uint32_t)nb;
+        inode->blocks++;
+    }
+
+    if (read_data_block(inode->doubly_indirect[0], double_tbl)) return -1;
+
+    uint32_t idx = lbn / per;
+    uint32_t off = lbn % per;
+
+    if (double_tbl[idx] == 0) {
+        if (!alloc) { if (blk_out) *blk_out = 0; return 0; }
+        int nb = alloc_zero_block();
+        if (nb < 0) return -1;
+        double_tbl[idx] = (uint32_t)nb;
+        inode->blocks++;
+        if (write_data_block(inode->doubly_indirect[0], double_tbl)) return -1;
+    }
+
+    if (read_data_block(double_tbl[idx], single_tbl)) return -1;
+
+    blk = single_tbl[off];
+    if (blk == 0 && alloc) {
+        int nb = alloc_zero_block();
+        if (nb < 0) return -1;
+        blk = (uint32_t)nb;
+        single_tbl[off] = blk;
+        inode->blocks++;
+        if (write_data_block(double_tbl[idx], single_tbl)) return -1;
+    }
+
+    if (blk_out) *blk_out = blk;
+    return 0;
+}
+
 int do_mkfs(void)
 {
     setup_superblock_defaults();
@@ -802,12 +959,7 @@ int do_rmdir(char *path)
     if (parent->nlinks > 0) parent->nlinks -= 1;
     parent->mtime = parent->ctime = (uint32_t)get_timer();
 
-    for (int i = 0; i < N_DIRECT; ++i) {
-        if (inode->direct[i]) {
-            free_block(inode->direct[i]);
-            inode->direct[i] = 0;
-        }
-    }
+    free_inode_blocks(inode);
     free_inode(target);
 
     if (flush_all_metadata()) {
@@ -824,23 +976,42 @@ int do_ls(char *path, int option)
     if (check_fs_ready()) return -1;
 
     uint32_t target = get_cwd_ino();
+    const char *display = path;
     if (path && *path) {
         if (resolve_path(path, &target)) {
             FS_LOG("ls: resolve fail path=%s\n", path ? path : "");
-            printk("ls: failed to access '%s': no such directory\n", path ? path : "");
+            printk("ls: failed to access '%s': no such file or directory\n", path ? path : "");
             return -1;
         }
     }
 
     inode_t *inode = &inode_table[target];
-    if (!inode_is_dir(inode)) {
-        FS_LOG("ls: not dir path=%s ino=%u\n", path ? path : "", target);
-        printk("ls: failed to access '%s': not a directory\n", path ? path : "");
-        return -1;
-    }
-
     int show_all = (option & LS_OPT_ALL) != 0;
     int long_fmt = (option & LS_OPT_LONG) != 0;
+
+    if (!inode_is_dir(inode)) {
+        const char *name = display && *display ? display : "";
+        const char *slash = NULL;
+        for (const char *p = display; p && *p; ++p) {
+            if (*p == '/') slash = p;
+        }
+        if (slash) name = slash + 1;
+        if (!show_all && name[0] == '.') return 0;
+
+        if (long_fmt) {
+            char perm[11];
+            format_perm(inode->mode, perm);
+            printk("%s %u %u %s\n", perm, inode->nlinks, inode->size, name);
+        } else {
+            printk("%s\n", name);
+        }
+        FS_LOG("ls: file path=%s ino=%u\n", path ? path : "", target);
+        return 0;
+    }
+
+    // directory listing
+
+    int count = 0;
 
     uint32_t entries = inode->size / sizeof(dentry_t);
     uint32_t blk_needed = div_round_up_u32(entries, DENTRY_PER_BLOCK);
@@ -870,9 +1041,13 @@ int do_ls(char *path, int option)
                 printk("%s %u %u %s\n", perm, child->nlinks, child->size, buf[i].name);
             } else {
                 printk("%s   ", buf[i].name);
+                if (++count % 6 == 0)
+                    printk("\n");
             }
         }
     }
+
+    if (!long_fmt) printk("\n");
 
     FS_LOG("ls: done dir_ino=%u\n", target);
 
@@ -926,48 +1101,229 @@ int do_pwd(void)
 int do_open(char *path, int mode)
 {
     // TODO [P6-task2]: Implement do_open
+    if (check_fs_ready()) return -1;
+    if (!path || !*path) return -1;
+    if (mode != O_RDONLY && mode != O_WRONLY && mode != O_RDWR) return -1;
 
-    return 0;  // return the id of file descriptor
+    uint32_t ino;
+    int existed = (resolve_path(path, &ino) == 0);
+
+    if (!existed) {
+        // try create
+        uint32_t parent;
+        char leaf[MAX_NAME_LEN + 1];
+        if (split_parent_child(path, &parent, leaf)) return -1;
+        if (!inode_is_dir(&inode_table[parent])) return -1;
+        if (find_dentry(parent, leaf, NULL, NULL, NULL) == 0) return -1;
+
+        int new_ino = alloc_inode();
+        if (new_ino < 0) return -1;
+
+        inode_t *node = &inode_table[new_ino];
+        memset(node, 0, sizeof(*node));
+        node->mode = S_IFREG | 0644;
+        node->nlinks = 1;
+        node->size = 0;
+        node->blocks = 0;
+        node->atime = node->mtime = node->ctime = (uint32_t)get_timer();
+
+        if (add_dentry(parent, leaf, (uint32_t)new_ino)) {
+            free_inode(new_ino);
+            return -1;
+        }
+
+        if (flush_all_metadata()) return -1;
+        ino = (uint32_t)new_ino;
+    } else {
+        if (inode_is_dir(&inode_table[ino])) return -1;
+    }
+
+    int fd = -1;
+    for (int i = 0; i < NUM_FDESCS; ++i) {
+        if (!fdesc_array[i].used) { fd = i; break; }
+    }
+    if (fd < 0) return -1;
+
+    fdesc_array[fd].used = 1;
+    fdesc_array[fd].flags = mode;
+    fdesc_array[fd].ino = ino;
+    fdesc_array[fd].roffset = 0;
+    fdesc_array[fd].woffset = 0;
+    inode_table[ino].atime = (uint32_t)get_timer();
+    write_inode_table();
+    return fd;  // return the id of file descriptor
 }
 
 int do_read(int fd, char *buff, int length)
 {
     // TODO [P6-task2]: Implement do_read
+    if (check_fs_ready()) return -1;
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used) return -1;
+    if (fdesc_array[fd].flags == O_WRONLY) return -1;
+    if (length <= 0 || !buff) return 0;
 
-    return 0;  // return the length of trully read data
+    inode_t *inode = &inode_table[fdesc_array[fd].ino];
+    uint32_t offset = fdesc_array[fd].roffset;
+    if (offset >= inode->size) return 0;
+
+    uint32_t remain = inode->size - offset;
+    uint32_t to_read = length < (int)remain ? length : (int)remain;
+    uint32_t done = 0;
+    static uint8_t blkbuf[BLOCK_SIZE];
+
+    while (done < to_read) {
+        uint32_t blk_idx = offset / BLOCK_SIZE;
+        uint32_t blk_off = offset % BLOCK_SIZE;
+        uint32_t chunk = to_read - done;
+        uint32_t space = BLOCK_SIZE - blk_off;
+        if (chunk > space) chunk = space;
+
+        uint32_t blk_no = 0;
+        if (get_data_block(inode, blk_idx, 0, &blk_no)) break;
+
+        if (blk_no != 0) {
+            if (read_data_block(blk_no, blkbuf)) break;
+            memcpy((uint8_t *)buff + done, blkbuf + blk_off, chunk);
+        } else {
+            memset((uint8_t *)buff + done, 0, chunk);
+        }
+
+        offset += chunk;
+        done += chunk;
+    }
+
+    fdesc_array[fd].roffset = offset;
+    inode->atime = (uint32_t)get_timer();
+    write_inode_table();
+    return (int)done;  // return the length of trully read data
 }
 
 int do_write(int fd, char *buff, int length)
 {
     // TODO [P6-task2]: Implement do_write
+    if (check_fs_ready()) return -1;
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used) return -1;
+    int flags = fdesc_array[fd].flags;
+    if (flags == O_RDONLY) return -1;
+    if (length <= 0 || !buff) return 0;
 
-    return 0;  // return the length of trully written data
+    inode_t *inode = &inode_table[fdesc_array[fd].ino];
+    uint32_t offset = fdesc_array[fd].woffset;
+    uint32_t done = 0;
+    static uint8_t blkbuf[BLOCK_SIZE];
+
+    while (done < (uint32_t)length) {
+        uint32_t blk_idx = offset / BLOCK_SIZE;
+        uint32_t blk_off = offset % BLOCK_SIZE;
+        uint32_t chunk = (uint32_t)length - done;
+        uint32_t space = BLOCK_SIZE - blk_off;
+        if (chunk > space) chunk = space;
+
+        uint32_t blk_no = 0;
+        if (get_data_block(inode, blk_idx, 1, &blk_no) || blk_no == 0) break;
+
+        if (blk_off != 0 || chunk != BLOCK_SIZE) {
+            if (read_data_block(blk_no, blkbuf)) break;
+        } else {
+            memset(blkbuf, 0, BLOCK_SIZE);
+        }
+
+        memcpy(blkbuf + blk_off, (uint8_t *)buff + done, chunk);
+        if (write_data_block(blk_no, blkbuf)) break;
+
+        offset += chunk;
+        done += chunk;
+    }
+
+    if (offset > inode->size) inode->size = offset;
+    inode->mtime = inode->ctime = (uint32_t)get_timer();
+    fdesc_array[fd].woffset = offset;
+
+    write_block_bitmap();
+    write_inode_table();
+    return (int)done;  // return the length of trully written data
 }
 
 int do_close(int fd)
 {
     // TODO [P6-task2]: Implement do_close
-
+    if (fd < 0 || fd >= NUM_FDESCS) return -1;
+    if (!fdesc_array[fd].used) return -1;
+    fdesc_array[fd].used = 0;
+    fdesc_array[fd].roffset = 0;
+    fdesc_array[fd].woffset = 0;
     return 0;  // do_close succeeds
 }
 
 int do_ln(char *src_path, char *dst_path)
 {
     // TODO [P6-task2]: Implement do_ln
+    if (check_fs_ready()) return -1;
+    if (!src_path || !dst_path) return -1;
 
+    uint32_t src;
+    if (resolve_path(src_path, &src)) return -1;
+    if (inode_is_dir(&inode_table[src])) return -1;
+
+    uint32_t parent;
+    char leaf[MAX_NAME_LEN + 1];
+    if (split_parent_child(dst_path, &parent, leaf)) return -1;
+    if (!inode_is_dir(&inode_table[parent])) return -1;
+    if (find_dentry(parent, leaf, NULL, NULL, NULL) == 0) return -1;
+
+    if (add_dentry(parent, leaf, src)) return -1;
+    inode_table[src].nlinks += 1;
+    inode_table[src].ctime = (uint32_t)get_timer();
+    if (flush_all_metadata()) return -1;
     return 0;  // do_ln succeeds 
 }
 
 int do_rm(char *path)
 {
     // TODO [P6-task2]: Implement do_rm
+    if (check_fs_ready()) return -1;
+    if (!path || !*path) return -1;
 
+    uint32_t target;
+    if (resolve_path(path, &target)) return -1;
+    if (inode_is_dir(&inode_table[target])) return -1;
+
+    uint32_t parent;
+    char leaf[MAX_NAME_LEN + 1];
+    if (split_parent_child(path, &parent, leaf)) return -1;
+    if (remove_dentry(parent, leaf)) return -1;
+
+    inode_t *inode = &inode_table[target];
+    if (inode->nlinks > 0) inode->nlinks -= 1;
+    if (inode->nlinks == 0) {
+        free_inode_blocks(inode);
+        free_inode(target);
+        memset(inode, 0, sizeof(*inode));
+    }
+    inode->ctime = (uint32_t)get_timer();
+    write_block_bitmap();
+    write_inode_bitmap();
+    write_inode_table();
     return 0;  // do_rm succeeds 
 }
 
 int do_lseek(int fd, int offset, int whence)
 {
     // TODO [P6-task2]: Implement do_lseek
+    if (fd < 0 || fd >= NUM_FDESCS || !fdesc_array[fd].used) return -1;
+    inode_t *inode = &inode_table[fdesc_array[fd].ino];
+    uint32_t roff = fdesc_array[fd].roffset;
+    uint32_t woff = fdesc_array[fd].woffset;
 
-    return 0;  // the resulting offset location from the beginning of the file
+    int64_t base = 0;
+    if (whence == SEEK_SET) base = 0;
+    else if (whence == SEEK_CUR) base = (int64_t)((roff > woff) ? roff : woff);
+    else if (whence == SEEK_END) base = (int64_t)inode->size;
+    else return -1;
+
+    int64_t noff = base + offset;
+    if (noff < 0) return -1;
+    fdesc_array[fd].roffset = (uint32_t)noff;
+    fdesc_array[fd].woffset = (uint32_t)noff;
+    return (int)noff;  // the resulting offset location from the beginning of the file
 }
